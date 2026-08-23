@@ -1,6 +1,28 @@
 const express = require("express");
 const router = express.Router();
-const { Series, GlossaryTerm } = require("../models");
+const { Series, GlossaryTerm, TermAppearance } = require("../models");
+const sceneLexicographer = require("../services/sceneLexicographerService");
+
+/**
+ * Record term appearances for a resolved conflict.
+ * Only scene-era entries (with a numeric sceneId) can be persisted — legacy
+ * actId-only entries have no Scenes row to reference and are skipped.
+ */
+async function recordResolvedAppearances(termId, appearances) {
+  if (!Array.isArray(appearances) || appearances.length === 0) return;
+  for (const app of appearances) {
+    const sceneId = app?.sceneId;
+    if (!Number.isInteger(sceneId)) continue;
+    await TermAppearance.upsert({
+      termId,
+      sceneId,
+      contextSnippet:
+        typeof app.context === "string" ? app.context.slice(0, 500) : null,
+      confidence: Number.isFinite(app.confidence) ? app.confidence : 0.5,
+      frequency: 1,
+    });
+  }
+}
 
 /**
  * GET /api/series
@@ -168,6 +190,135 @@ router.get("/:id/glossary/detailed", async (req, res) => {
   } catch (error) {
     console.error(
       "GET /api/series/:id/glossary/detailed - Error:",
+      error.message,
+    );
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/series/:seriesId/glossary/resolve-conflicts
+ * Resolve glossary translation conflicts flagged during term extraction.
+ * Body: { resolutions: [{ existingId, term, resolution: "keep_existing"|"merge"|"create_variant", termEn?, variantForm?, appearances? }] }
+ */
+router.post("/:seriesId/glossary/resolve-conflicts", async (req, res) => {
+  try {
+    const seriesId = Number(req.params.seriesId);
+    const { resolutions } = req.body;
+
+    if (!Number.isInteger(seriesId) || seriesId < 1) {
+      return res.status(400).json({ error: "Invalid seriesId" });
+    }
+
+    const series = await Series.findByPk(seriesId);
+    if (!series) {
+      return res.status(404).json({ error: "Series not found" });
+    }
+
+    if (!Array.isArray(resolutions) || resolutions.length === 0) {
+      return res.status(400).json({ error: "Resolutions array is required" });
+    }
+    if (resolutions.length > 100) {
+      return res.status(400).json({
+        error: "Resolutions array too large (max 100 per request)",
+      });
+    }
+
+    const termField = series.language === "ja" ? "termJa" : "termZh";
+    const result = {
+      processed: 0,
+      kept: 0,
+      merged: 0,
+      created_variants: 0,
+      failed: [],
+    };
+
+    for (const resolution of resolutions) {
+      result.processed++;
+      try {
+        const {
+          existingId,
+          term,
+          resolution: choice,
+          termEn,
+          variantForm,
+          appearances,
+        } = resolution;
+
+        const existingTerm = await GlossaryTerm.findByPk(existingId);
+        if (!existingTerm) {
+          result.failed.push(`Existing term with ID ${existingId} not found`);
+          continue;
+        }
+        if (existingTerm.seriesId !== seriesId) {
+          result.failed.push(
+            `Existing term ${existingId} does not belong to series ${seriesId}`,
+          );
+          continue;
+        }
+
+        if (choice === "keep_existing") {
+          // Keep existing translation, discard the new candidate
+          await recordResolvedAppearances(existingTerm.id, appearances);
+          result.kept++;
+        } else if (choice === "merge") {
+          // Update existing term with the new translation
+          await existingTerm.update({
+            termEn: termEn || existingTerm.termEn,
+            status: existingTerm.status, // Keep existing status
+          });
+          await recordResolvedAppearances(existingTerm.id, appearances);
+          result.merged++;
+        } else if (choice === "create_variant") {
+          if (variantForm) {
+            // Add as an alternate form of the existing term
+            await existingTerm.addVariant(variantForm);
+          } else {
+            // Create as a new term linked to the existing one
+            const newVariantTerm = await GlossaryTerm.create({
+              seriesId,
+              canonicalForm: term,
+              [termField]: term,
+              termEn: termEn || existingTerm.termEn,
+              type: existingTerm.type,
+              definition: existingTerm.definition,
+              metadata: {
+                variants: [],
+                linkedTermId: existingTerm.id,
+                relationshipType: "variant",
+              },
+              status: "pending",
+            });
+
+            const existingMetadata = existingTerm.metadata || {};
+            await existingTerm.update({
+              metadata: {
+                ...existingMetadata,
+                variantIds: [
+                  ...(existingMetadata.variantIds || []),
+                  newVariantTerm.id,
+                ],
+              },
+            });
+          }
+          result.created_variants++;
+        } else {
+          result.failed.push(
+            `Unknown resolution "${choice}" for term "${term}"`,
+          );
+        }
+      } catch (err) {
+        result.failed.push(
+          `Failed to resolve "${resolution?.term}": ${err.message}`,
+        );
+      }
+    }
+
+    sceneLexicographer.invalidateGlossaryCache(seriesId);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    console.error(
+      "POST /api/series/:seriesId/glossary/resolve-conflicts - Error:",
       error.message,
     );
     res.status(500).json({ error: error.message });

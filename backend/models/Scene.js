@@ -42,25 +42,6 @@ module.exports = (sequelize, DataTypes) => {
         keyEvents: this.analysis.keyEvents?.slice(0, 2)
       };
     }
-
-    // Helper: Apply polish edits
-    applyPolishEdits() {
-      if (!this.finalText || !this.polishEdits?.length) return this.finalText;
-      
-      let text = this.finalText;
-      const applied = this.polishEdits.filter(e => e.applied);
-      
-      for (const edit of applied) {
-        const regex = new RegExp(this.escapeRegExp(edit.original), 'g');
-        text = text.replace(regex, edit.replacement);
-      }
-      
-      return text;
-    }
-
-    escapeRegExp(string) {
-      return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
   }
 
   Scene.init({

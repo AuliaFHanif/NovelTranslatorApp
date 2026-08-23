@@ -5,7 +5,6 @@ const sceneTranslation = require("../services/sceneTranslationService");
 const scenePolish = require("../services/scenePolishService");
 const sceneLexicographer = require("../services/sceneLexicographerService");
 const { Scene, Chapter, GlossaryTerm } = require("../models");
-const { clearCache } = require("../services/glossaryCache");
 const llmClient = require("../services/llmClient");
 
 function normalizeTermText(text) {
@@ -69,8 +68,44 @@ router.patch("/:id", async (req, res) => {
   try {
     const { rawText, translatedText, finalText, polishEdits, status } = req.body;
 
+    const hasRawText = rawText !== undefined;
+    const hasAttributes =
+      translatedText !== undefined ||
+      finalText !== undefined ||
+      polishEdits !== undefined ||
+      status !== undefined;
+
+    if (hasRawText && typeof rawText !== "string") {
+      return res.status(400).json({ error: "rawText must be a string" });
+    }
+    if (hasRawText && !rawText.trim()) {
+      return res.status(400).json({ error: "rawText cannot be empty" });
+    }
+    if (hasRawText && hasAttributes) {
+      return res.status(400).json({
+        error:
+          "Cannot combine rawText with translatedText/finalText/polishEdits/status in one request",
+      });
+    }
+
+    if (status !== undefined) {
+      const VALID_STATUSES = [
+        "pending",
+        "segmented",
+        "analyzed",
+        "translated",
+        "polished",
+        "complete",
+      ];
+      if (!VALID_STATUSES.includes(status)) {
+        return res.status(400).json({
+          error: `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}`,
+        });
+      }
+    }
+
     // If updating attributes without modifying rawText
-    if (!rawText && (translatedText !== undefined || finalText !== undefined || polishEdits !== undefined || status !== undefined)) {
+    if (!hasRawText && hasAttributes) {
       const scene = await Scene.findByPk(req.params.id);
       if (!scene) return res.status(404).json({ error: "Scene not found" });
 
@@ -266,6 +301,12 @@ router.post("/bulk-approve-terms", async (req, res) => {
         error: "terms (array), seriesId, and language are required",
       });
     }
+    if (terms.length > 500) {
+      return res.status(400).json({
+        success: false,
+        error: "terms array too large (max 500 per request)",
+      });
+    }
 
     const termField = language === "ja" ? "termJa" : "termZh";
 
@@ -326,7 +367,7 @@ router.post("/bulk-approve-terms", async (req, res) => {
     }
 
     if (created.length || updated.length) {
-      clearCache(seriesId);
+      sceneLexicographer.invalidateGlossaryCache(seriesId);
     }
 
     res.json({

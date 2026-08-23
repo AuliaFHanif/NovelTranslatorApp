@@ -14,9 +14,18 @@ const glossaryRoutes = require("./routes/glossary");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+// Bind to loopback by default — the API has no auth and exposes an LLM proxy.
+// Set HOST=0.0.0.0 explicitly to expose on the LAN.
+const HOST = process.env.HOST || "127.0.0.1";
+// Scoped CORS: only the Vite dev server origin by default; override with
+// CORS_ORIGIN (comma-separated) if the frontend is served elsewhere.
+const CORS_ORIGINS = (process.env.CORS_ORIGIN || "http://localhost:5173")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: CORS_ORIGINS }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -57,8 +66,8 @@ sequelize
   .authenticate()
   .then(() => {
     console.log("✓ Database connection successful");
-    app.listen(PORT, () => {
-      console.log(`✓ Server running on http://localhost:${PORT}`);
+    app.listen(PORT, HOST, () => {
+      console.log(`✓ Server running on http://${HOST}:${PORT}`);
       console.log(`✓ API endpoints:`);
       console.log(`  - GET  /api/series         (list all series)`);
       console.log(`  - POST /api/series         (create series)`);

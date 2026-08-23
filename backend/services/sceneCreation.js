@@ -13,46 +13,50 @@ class SceneCreationService {
     // Normalize and split into paragraphs
     const paragraphs = this.normalizeParagraphs(rawText);
     
-    // Detect scenes using AI
+    // Detect scenes using AI (kept OUTSIDE the DB transaction — LLM calls can take minutes)
     const scenes = await detectScenes(paragraphs, { language, model: options.model });
     
     console.log(`[SceneCreation] Detected ${scenes.length} scenes for chapter ${chapterId}`);
     
-    // Clear existing scenes (hard reset)
-    await Scene.destroy({ where: { chapterId } });
-    
-    // Create scene records
-    const createdScenes = [];
-    for (let i = 0; i < scenes.length; i++) {
-      const sceneData = scenes[i];
+    // Hard reset + recreate inside a single transaction so a partial failure
+    // can never leave the chapter with a half-built scene set (or none at all).
+    const createdScenes = await sequelize.transaction(async (t) => {
+      await Scene.destroy({ where: { chapterId }, transaction: t });
       
-      const scene = await Scene.create({
-        chapterId,
-        sequence: i + 1,
-        sceneType: sceneData.sceneType,
-        rawText: sceneData.rawText,
-        tokenCount: sceneData.estimatedTokens,
-        charCount: sceneData.charCount,
-        wordCount: sceneData.wordCount,
-        status: 'segmented',
-        analysis: {
-          summary: sceneData.summary,
-          detectedAt: new Date().toISOString()
-        }
-      });
+      const created = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const sceneData = scenes[i];
+        
+        const scene = await Scene.create({
+          chapterId,
+          sequence: i + 1,
+          sceneType: sceneData.sceneType,
+          rawText: sceneData.rawText,
+          tokenCount: sceneData.estimatedTokens,
+          charCount: sceneData.charCount,
+          wordCount: sceneData.wordCount,
+          status: 'segmented',
+          analysis: {
+            summary: sceneData.summary,
+            detectedAt: new Date().toISOString()
+          }
+        }, { transaction: t });
+        
+        created.push(scene);
+        console.log(`[SceneCreation] Scene ${i + 1}: ${sceneData.sceneType}, ${sceneData.estimatedTokens} tokens`);
+      }
       
-      createdScenes.push(scene);
-      console.log(`[SceneCreation] Scene ${i + 1}: ${sceneData.sceneType}, ${sceneData.estimatedTokens} tokens`);
-    }
-    
-    // Create sequential dependencies
-    for (let i = 1; i < createdScenes.length; i++) {
-      await SceneDependency.create({
-        sceneId: createdScenes[i].id,
-        dependsOnSceneId: createdScenes[i - 1].id,
-        dependencyType: 'translation_sequence'
-      });
-    }
+      // Create sequential dependencies
+      for (let i = 1; i < created.length; i++) {
+        await SceneDependency.create({
+          sceneId: created[i].id,
+          dependsOnSceneId: created[i - 1].id,
+          dependencyType: 'translation_sequence'
+        }, { transaction: t });
+      }
+      
+      return created;
+    });
     
     return createdScenes;
   }

@@ -8,6 +8,26 @@
 
 module.exports = {
   up: async (queryInterface, Sequelize) => {
+    // SAFETY GUARD: this migration DROPs every table (data wipe) and rebuilds
+    // them from scratch. Refuse to run against a database that already holds
+    // data — an accidental `db:migrate` on an existing installation would
+    // otherwise silently destroy all series, chapters, scenes and glossary
+    // entries. To reset intentionally, back up and empty the tables first
+    // (or use a dedicated reset script).
+    const [seriesTable] = await queryInterface.sequelize.query(
+      `SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'Series'`,
+    );
+    if (Number(seriesTable[0]?.n) > 0) {
+      const [seriesRows] = await queryInterface.sequelize.query(
+        `SELECT COUNT(*) AS n FROM "Series"`,
+      );
+      if (Number(seriesRows[0]?.n) > 0) {
+        throw new Error(
+          'Consolidated schema migration refused: "Series" table contains data. This migration wipes ALL data. Back up and empty the tables first, or reset the database deliberately.',
+        );
+      }
+    }
+
     const transaction = await queryInterface.sequelize.transaction();
 
     try {

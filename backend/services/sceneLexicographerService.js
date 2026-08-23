@@ -595,6 +595,20 @@ For each term, provide:
   }
 
   /**
+   * Invalidate the in-memory glossary cache for a series.
+   * Must be called whenever glossary terms are created/updated/approved/resolved
+   * so re-extraction never serves stale matches for up to the 5-minute TTL.
+   */
+  invalidateGlossaryCache(seriesId) {
+    const cacheKey = `glossary_${seriesId}`;
+    if (this.glossaryCacheMap.delete(cacheKey)) {
+      console.log(
+        `[Lexicographer] Invalidated glossary cache for series ${seriesId}`,
+      );
+    }
+  }
+
+  /**
    * Extract context snippet around term occurrence
    */
   _extractSnippet(text, term, windowSize = 50) {

@@ -1,7 +1,6 @@
 const express = require("express");
 const router = express.Router();
 const { Series, Chapter, Scene } = require("../models");
-const sceneCreation = require("../services/sceneCreation");
 
 /**
  * GET /api/chapters
@@ -95,32 +94,6 @@ router.post("/", async (req, res) => {
 });
 
 /**
- * POST /api/chapters/:chapterId/architect
- * Run Phase 2 Architect segmentation for a chapter
- */
-/**
- * POST /api/chapters/:chapterId/architect
- * Run Scene segmentation for a chapter (Legacy name preserved for frontend compatibility)
- */
-router.post("/:chapterId/architect", async (req, res) => {
-  try {
-    const chapterId = Number(req.params.chapterId);
-    const chapter = await Chapter.findByPk(chapterId);
-    if (!chapter) return res.status(404).json({ error: "Chapter not found" });
-
-    const scenes = await sceneCreation.createScenesFromChapter(
-      chapter.id,
-      chapter.rawText,
-      req.body
-    );
-
-    res.json({ success: true, actsCreated: scenes.length, data: scenes });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-/**
  * GET /api/chapters/:id
  * Get chapter details with associated acts
  */
@@ -204,32 +177,6 @@ router.delete("/:id", async (req, res) => {
     });
   } catch (error) {
     console.error("DELETE /api/chapters/:id - Error:", error.message);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-/**
- * PATCH /api/chapters/acts/:id
- * Update a scene's raw text (Frontend still uses /acts naming in some places)
- */
-router.patch("/acts/:id", async (req, res) => {
-  try {
-    const { rawText } = req.body;
-    const result = await sceneCreation.updateScene(req.params.id, rawText);
-    res.json({ success: true, wasSplit: result.split, data: result.scene || result.scenes });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-/**
- * DELETE /api/chapters/acts/:id
- */
-router.delete("/acts/:id", async (req, res) => {
-  try {
-    const result = await sceneCreation.deleteScene(req.params.id);
-    res.json({ success: true, ...result });
-  } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });

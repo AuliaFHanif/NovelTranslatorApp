@@ -34,25 +34,6 @@ module.exports = (sequelize, DataTypes) => {
       return this.termEn;
     }
 
-    // Get all appearances ordered by chapter/act
-    async getAppearanceHistory() {
-      const acts = await this.getAppearances({
-        include: [{
-          model: sequelize.models.Chapter,
-          attributes: ['number', 'title'],
-          include: [{
-            model: sequelize.models.Series,
-            attributes: ['title']
-          }]
-        }],
-        order: [
-          [sequelize.models.Chapter, 'number', 'ASC'],
-          [sequelize.col('Act.sequence'), 'ASC']
-        ]
-      });
-      return acts;
-    }
-
     // Add variant form (e.g., "山田" as variant of "山田太郎")
     async addVariant(variantForm) {
       const variants = this.metadata?.variants || [];
