@@ -28,12 +28,15 @@ class LLMClient {
   /**
    * Streaming chat completion
    */
-  async streamChatCompletion(payload) {
+  async streamChatCompletion(payload, options = {}) {
     try {
-      return await this.client.chat.completions.create({
-        ...payload,
-        stream: true,
-      });
+      return await this.client.chat.completions.create(
+        {
+          ...payload,
+          stream: true,
+        },
+        options, // e.g. { signal } to abort on client disconnect
+      );
     } catch (error) {
       this._handleError(error);
     }

@@ -155,73 +155,113 @@ router.post("/:id/translate/stream", async (req, res) => {
   res.flushHeaders();
 
   const sceneId = req.params.id;
+  const controller = new AbortController();
+  let aborted = false;
+  let finished = false;
+
+  // Abort the upstream LLM call the moment the client disconnects, so a
+  // cancelled tab does not keep a 15-minute inference running (and the
+  // partial result does not get written to the DB).
+  // NOTE: use res 'close' — req 'close' fires when the request completes
+  // (body consumed), which would abort the stream before it starts.
+  // res 'close' fires on response finish OR premature connection termination;
+  // writableEnded distinguishes our own res.end() from a client disconnect.
+  res.on("close", () => {
+    if (!res.writableEnded && !finished) {
+      aborted = true;
+      controller.abort();
+    }
+  });
+
+  const isAbortError = (error) =>
+    error?.name === "AbortError" ||
+    /abort|cancel/i.test(error?.message || "");
+
   try {
     const { messages, model, scene, context, prompt } =
       await sceneTranslation.buildSceneTranslationContext(sceneId, req.body);
 
-    const stream = await llmClient.streamChatCompletion({
-      model,
-      messages,
-      temperature: req.body.temperature ?? 0.3,
-      top_p: req.body.top_p ?? 0.95,
-      max_tokens: req.body.max_tokens || 16384,
-    });
+    if (aborted) return res.end();
+
+    const stream = await llmClient.streamChatCompletion(
+      {
+        model,
+        messages,
+        temperature: req.body.temperature ?? 0.3,
+        top_p: req.body.top_p ?? 0.95,
+        max_tokens: req.body.max_tokens || 16384,
+      },
+      { signal: controller.signal },
+    );
 
     let fullText = "";
     let tempBuffer = "";
     let inThink = false;
     let inAnalysis = false;
 
-    for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content || "";
-      if (!content) continue;
+    try {
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content || "";
+        if (!content) continue;
 
-      fullText += content;
+        fullText += content;
 
-      let toSend = "";
-      for (let i = 0; i < content.length; i++) {
-        const char = content[i];
-        tempBuffer += char;
+        let toSend = "";
+        for (let i = 0; i < content.length; i++) {
+          const char = content[i];
+          tempBuffer += char;
 
-        if (tempBuffer.endsWith("<think>")) {
-          inThink = true;
-          tempBuffer = "";
-        } else if (tempBuffer.endsWith("</think>")) {
-          inThink = false;
-          tempBuffer = "";
-        } else if (tempBuffer.endsWith("<analysis>")) {
-          inAnalysis = true;
-          tempBuffer = "";
-        } else if (tempBuffer.endsWith("</analysis>")) {
-          inAnalysis = false;
-          tempBuffer = "";
-        } else {
-          while (tempBuffer.length > 0 && !tempBuffer.startsWith("<")) {
-            const outputChar = tempBuffer[0];
-            tempBuffer = tempBuffer.slice(1);
-            if (!inThink && !inAnalysis) {
-              toSend += outputChar;
-            }
-          }
-
-          if (tempBuffer.startsWith("<")) {
-            const maxTagLen = 11;
-            const isValidPartialTag = /^[<\/>a-z]*$/.test(tempBuffer);
-            if (tempBuffer.length > maxTagLen || !isValidPartialTag) {
+          if (tempBuffer.endsWith("<think>")) {
+            inThink = true;
+            tempBuffer = "";
+          } else if (tempBuffer.endsWith("</think>")) {
+            inThink = false;
+            tempBuffer = "";
+          } else if (tempBuffer.endsWith("<analysis>")) {
+            inAnalysis = true;
+            tempBuffer = "";
+          } else if (tempBuffer.endsWith("</analysis>")) {
+            inAnalysis = false;
+            tempBuffer = "";
+          } else {
+            while (tempBuffer.length > 0 && !tempBuffer.startsWith("<")) {
               const outputChar = tempBuffer[0];
               tempBuffer = tempBuffer.slice(1);
               if (!inThink && !inAnalysis) {
                 toSend += outputChar;
               }
             }
+
+            if (tempBuffer.startsWith("<")) {
+              const maxTagLen = 11;
+              const isValidPartialTag = /^[<\\/>a-z]*$/.test(tempBuffer);
+              if (tempBuffer.length > maxTagLen || !isValidPartialTag) {
+                const outputChar = tempBuffer[0];
+                tempBuffer = tempBuffer.slice(1);
+                if (!inThink && !inAnalysis) {
+                  toSend += outputChar;
+                }
+              }
+            }
           }
         }
-      }
 
-      if (toSend) {
-        res.write(`data: ${JSON.stringify({ content: toSend })}\n\n`);
+        if (toSend && !aborted) {
+          res.write(`data: ${JSON.stringify({ content: toSend })}\n\n`);
+        }
+        if (aborted) break;
+      }
+    } catch (error) {
+      if (isAbortError(error)) {
+        // Client went away — stop consuming the upstream stream.
+        console.log(`[Streaming Translation] Client aborted scene ${sceneId}`);
+        aborted = true;
+      } else {
+        throw error;
       }
     }
+
+    if (aborted) return res.end();
 
     if (tempBuffer && !inThink && !inAnalysis) {
       res.write(`data: ${JSON.stringify({ content: tempBuffer })}\n\n`);
@@ -237,10 +277,16 @@ router.post("/:id/translate/stream", async (req, res) => {
       contextSummary: summary,
     });
 
+    finished = true;
     res.write("data: [DONE]\n\n");
     res.end();
   } catch (error) {
     console.error("[Streaming Translation Error]:", error);
+    if (aborted || isAbortError(error)) {
+      // Client already gone — nothing left to write
+      if (!res.writableEnded) res.end();
+      return;
+    }
     if (!res.headersSent) {
       res.status(500).json({ success: false, error: error.message });
     } else {

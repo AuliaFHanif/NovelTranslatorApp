@@ -36,8 +36,9 @@ export function Create() {
         setIsLoadingGenres(true);
         const data = await listGenres();
         setGenres(data);
-        if (data.length > 0 && !genre) {
-          setGenre(data[0].name);
+        if (data.length > 0) {
+          // Default to the first genre only if the user hasn't chosen one
+          setGenre((prev) => prev || data[0].name);
         }
       } catch (error) {
         console.error("Failed to load genres:", error);

@@ -1,7 +1,7 @@
 // API client for the Novel Translator backend.
 // All endpoints target the scene-based API (/api/scenes, /api/series, ...).
 
-import type { Scene } from "../types/scene";
+import type { Scene, PolishEdit } from "../types/scene";
 
 export type SourceLanguage = "ja" | "zh";
 
@@ -35,7 +35,7 @@ export interface GlossaryTerm {
   termEn: string;
   type: string;
   definition?: string;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
   status: "pending" | "approved" | "rejected";
   confidence?: number;
   createdAt: string;
@@ -54,6 +54,11 @@ export interface GlossaryCandidate {
   proposedTranslation: string;
   confidence: number;
   existingId: number | null;
+  context?: string;
+  definition?: string;
+  frequency?: number;
+  matchType?: "new" | "exact" | "fuzzy";
+  status?: string;
   appearances: Array<{
     actId: number;
     actLabel: string;
@@ -282,16 +287,10 @@ export async function getTranslationChapter(
 export async function getSeriesGlossaryDetailed(
   seriesId: number,
 ): Promise<GlossaryTerm[]> {
-  const result = await requestJson<any>(
+  const result = await requestJson<GlossaryTerm[]>(
     `/series/${seriesId}/glossary/detailed`,
   );
-
-  if (Array.isArray(result)) return result;
-
-  // The backend might return { success: true, data: { entries: [...] } }
-  // OR might return a direct list response.
-  const data = result.data || result;
-  return data.entries || (Array.isArray(data) ? data : []);
+  return Array.isArray(result) ? result : [];
 }
 
 export async function updateGlossaryTerm(
@@ -435,87 +434,120 @@ export async function runSceneSegmentation(
   chapterId: number,
   options?: { language?: string; model?: string },
 ): Promise<{ success: boolean; scenesCreated: number; data: Scene[] }> {
-  return await requestJson<any>(`/scenes/chapters/${chapterId}/segment`, {
-    method: "POST",
-    body: JSON.stringify(options || {}),
-  });
+  return await requestJson<{ success: boolean; scenesCreated: number; data: Scene[] }>(
+    `/scenes/chapters/${chapterId}/segment`,
+    {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    },
+  );
 }
 
 export async function translateScene(
   sceneId: number,
   options?: { model?: string },
 ): Promise<{ success: boolean; data: { scene: Scene; translation: string } }> {
-  return await requestJson<any>(`/scenes/${sceneId}/translate`, {
-    method: "POST",
-    body: JSON.stringify(options || {}),
-  });
+  return await requestJson<{ success: boolean; data: { scene: Scene; translation: string } }>(
+    `/scenes/${sceneId}/translate`,
+    {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    },
+  );
 }
 
 export async function polishScene(
   sceneId: number,
   options?: { model?: string },
-): Promise<{ success: boolean; data: { scene: Scene; edits: any[]; finalText: string } }> {
-  return await requestJson<any>(`/scenes/${sceneId}/polish`, {
-    method: "POST",
-    body: JSON.stringify(options || {}),
-  });
+): Promise<{ success: boolean; data: { scene: Scene; edits: PolishEdit[]; finalText: string } }> {
+  return await requestJson<{ success: boolean; data: { scene: Scene; edits: PolishEdit[]; finalText: string } }>(
+    `/scenes/${sceneId}/polish`,
+    {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    },
+  );
 }
 
 export async function updateSceneRawText(
   sceneId: number,
   rawText: string,
 ): Promise<{ success: boolean; split: boolean; data: Scene | Scene[] }> {
-  return await requestJson<any>(`/scenes/${sceneId}`, {
-    method: "PATCH",
-    body: JSON.stringify({ rawText }),
-  });
+  return await requestJson<{ success: boolean; split: boolean; data: Scene | Scene[] }>(
+    `/scenes/${sceneId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ rawText }),
+    },
+  );
 }
 
 export async function deleteScene(
   sceneId: number,
 ): Promise<{ success: boolean; deleted: boolean; renumbered: boolean }> {
-  return await requestJson<any>(`/scenes/${sceneId}`, {
-    method: "DELETE",
-  });
+  return await requestJson<{ success: boolean; deleted: boolean; renumbered: boolean }>(
+    `/scenes/${sceneId}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export async function deleteAllScenes(
   chapterId: number,
 ): Promise<{ success: boolean; deletedCount: number }> {
-  return await requestJson<any>(`/scenes/chapters/${chapterId}`, {
-    method: "DELETE",
-  });
+  return await requestJson<{ success: boolean; deletedCount: number }>(
+    `/scenes/chapters/${chapterId}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export async function extractSceneTerms(
   sceneId: number,
   options?: { model?: string },
-): Promise<{ success: boolean; terms: any[]; sceneId: number }> {
-  return await requestJson<any>(`/scenes/${sceneId}/extract-terms`, {
-    method: "POST",
-    body: JSON.stringify(options || {}),
-  });
+): Promise<{ success: boolean; terms: GlossaryCandidate[]; sceneId: number }> {
+  return await requestJson<{ success: boolean; terms: GlossaryCandidate[]; sceneId: number }>(
+    `/scenes/${sceneId}/extract-terms`,
+    {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    },
+  );
 }
 
 export async function analyzeScene(
   sceneId: number,
   options?: { model?: string },
-): Promise<{ success: boolean; data: any }> {
-  return await requestJson<any>(`/scenes/${sceneId}/analyze`, {
-    method: "POST",
-    body: JSON.stringify(options || {}),
-  });
+): Promise<{ success: boolean; data: unknown }> {
+  return await requestJson<{ success: boolean; data: unknown }>(
+    `/scenes/${sceneId}/analyze`,
+    {
+      method: "POST",
+      body: JSON.stringify(options || {}),
+    },
+  );
 }
 
 export async function bulkApproveTermsToScene(
   seriesId: number,
   language: string,
-  terms: any[],
+  terms: Array<{
+    term: string;
+    type?: string;
+    proposedTranslation?: string;
+    definition?: string;
+    confidence?: number;
+  }>,
 ): Promise<{ success: boolean; count: number }> {
-  return await requestJson<any>(`/scenes/bulk-approve-terms`, {
-    method: "POST",
-    body: JSON.stringify({ seriesId, language, terms }),
-  });
+  return await requestJson<{ success: boolean; count: number }>(
+    `/scenes/bulk-approve-terms`,
+    {
+      method: "POST",
+      body: JSON.stringify({ seriesId, language, terms }),
+    },
+  );
 }
 
 export async function streamSceneTranslation(

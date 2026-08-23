@@ -51,9 +51,12 @@ async function detectScenes(paragraphs, options = {}) {
       content: `You are an expert Literary Editor. Your task is to perform "Scene Slicing" on a story.
 Analyze the provided paragraphs and partition them into logical, individual scenes. A scene change occurs when there is a significant shift in time, setting, characters, or narrative focus.
 
-You must return a valid JSON object containing an array of the starting paragraph indices (0-indexed) for each scene.
+You must return a valid JSON object containing:
+- "scene_starts": an array of starting paragraph indices (0-indexed) for each scene
+- "scene_types": a parallel array classifying each scene as one of: "dialogue", "action", "transition", "exposition", "climax"
+
 Example Output:
-{"scene_starts": [0, 2, 5]}
+{"scene_starts": [0, 2, 5], "scene_types": ["exposition", "dialogue", "action"]}
 
 CRITICAL RULES FOR REASONING AND OUTPUT:
 1. Keep your internal thinking/reasoning process extremely brief (under 2 sentences total). Do NOT perform a detailed step-by-step or paragraph-by-paragraph analysis in your thoughts.
@@ -90,7 +93,7 @@ ${paragraphs.map((p, i) => `[Paragraph ${i}]\n${useFullText ? p.text : compressP
   }
 
   console.log(`[Segmentation] AI successfully divided text into scene starts:`, sceneStarts);
-  return convertToSceneGroups(sceneStarts, paragraphs);
+  return convertToSceneGroups(sceneStarts, paragraphs, parsed.scene_types);
 }
 
 function createScenePayload(paragraphs, sceneType = "exposition") {
@@ -119,9 +122,25 @@ function sanitizeSceneStarts(sceneStarts, paragraphCount) {
   return starts.length ? starts : [0];
 }
 
-function convertToSceneGroups(sceneStarts, paragraphs) {
+const VALID_SCENE_TYPES = ["dialogue", "action", "transition", "exposition", "climax"];
+
+/**
+ * Validate/normalize LLM-provided scene types against the model enum.
+ * Any missing or invalid type falls back to "exposition".
+ */
+function sanitizeSceneTypes(sceneTypes, count) {
+  if (!Array.isArray(sceneTypes)) {
+    return Array(count).fill("exposition");
+  }
+  return Array.from({ length: count }, (_, i) =>
+    VALID_SCENE_TYPES.includes(sceneTypes[i]) ? sceneTypes[i] : "exposition",
+  );
+}
+
+function convertToSceneGroups(sceneStarts, paragraphs, sceneTypes) {
   const scenes = [];
   const starts = sanitizeSceneStarts(sceneStarts, paragraphs.length);
+  const types = sanitizeSceneTypes(sceneTypes, starts.length);
 
   for (let i = 0; i < starts.length; i++) {
     const startIdx = starts[i];
@@ -130,7 +149,7 @@ function convertToSceneGroups(sceneStarts, paragraphs) {
     if (startIdx < paragraphs.length) {
       const sceneParagraphs = paragraphs.slice(startIdx, endIdx);
       if (!sceneParagraphs.length) continue;
-      scenes.push(createScenePayload(sceneParagraphs, "exposition"));
+      scenes.push(createScenePayload(sceneParagraphs, types[i]));
     }
   }
 

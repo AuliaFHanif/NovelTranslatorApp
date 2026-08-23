@@ -213,28 +213,50 @@ classDiagram
 ## 🔌 6. API Reference
 
 ### 🏥 System Status
-* `GET /api/health` - Check health status of API and verify database + local LM proxy connection status.
+* `GET /api/health` - Check health status of API and verify database + local LLM proxy connection status.
+* `GET /health` - Minimal health check.
 
 ### 📚 Series Endpoints
-* `GET /api/series` - List all active series.
-* `POST /api/series` - Create a new series container.
-* `GET /api/series/:id` - Fetch details of a single series.
+* `GET /api/series` - List all series.
+* `POST /api/series` - Create a new series container (`title`, `language` `ja|zh`).
+* `GET /api/series/:id` - Fetch details of a single series with its chapters.
 * `PATCH /api/series/:id` - Update series metadata.
 * `DELETE /api/series/:id` - Delete series and all cascaded chapters, scenes, and term appearances.
+* `GET /api/series/:id/glossary/detailed` - List all glossary terms for a series.
+* `POST /api/series/:seriesId/glossary/resolve-conflicts` - Commit conflict resolution choices (`keep_existing` | `merge` | `create_variant`) for flagged glossary terms.
 
 ### 📝 Chapter Endpoints
-* `GET /api/chapters` - List chapters belonging to a series.
-* `POST /api/chapters` - Insert raw chapter text (triggers sequence numbering).
+* `GET /api/chapters?seriesId=:id` - List chapters belonging to a series.
+* `POST /api/chapters` - Insert raw chapter text (`seriesId`, `number`, `rawText`).
 * `GET /api/chapters/:id` - Retrieve full chapter detail with associated scenes.
-* `DELETE /api/chapters/:id` - Hard delete a chapter.
+* `PATCH /api/chapters/:id` - Update chapter metadata.
+* `DELETE /api/chapters/:id` - Hard delete a chapter (cascades scenes).
+* `DELETE /api/translation/chapters/:chapterId/export` - Clear the chapter's assembled result (`finalText`); scenes are kept.
+* `GET /api/translation/translate/:seriesId/chapter/:chapterId` - Translation workspace bootstrap: chapter + scenes + progress.
+
+### 📖 Glossary Endpoints
+* `PUT /api/glossary-terms/:id` - Update a term (`termEn`, `type`, `status` `pending|approved|rejected`, `definition`). Rejecting is a soft-reject — the term row is never deleted.
 
 ### ⛓️ 5-Pass Scenes Pipeline Endpoints
-* `POST /api/scenes/chapters/:chapterId/segment` - **Pass 1**: AI segment raw text.
+* `POST /api/scenes/chapters/:chapterId/segment` - **Pass 1**: AI segment raw text into scenes (returns `scene_starts` + `scene_types`). Replaces the chapter's scenes atomically.
 * `POST /api/scenes/:id/analyze` - **Pass 2**: Extract scene metadata, tone, and character presence.
-* `POST /api/series/:seriesId/glossary/bulk-approve` - **Pass 3**: Categorize new candidate glossary entries and detect conflicts.
-* `POST /api/series/:seriesId/glossary/resolve-conflicts` - **Pass 3**: Commit resolution choices (merge, variant, keep existing) and write `TermAppearance` links.
-* `POST /api/scenes/:id/translate` - **Pass 4**: Perform LLM glossary-guided translation.
+* `POST /api/scenes/:id/extract-terms` - **Pass 3**: Extract glossary candidates from a scene.
+* `POST /api/scenes/bulk-approve-terms` - **Pass 3**: Create/update glossary terms from candidates (`seriesId`, `language`, `terms[]`); returns conflicts needing resolution.
+* `POST /api/scenes/:id/translate` - **Pass 4**: Perform LLM glossary-guided translation (with quality-gate retries).
+* `POST /api/scenes/:id/translate/stream` - **Pass 4**: SSE streaming translation; aborts the upstream LLM call if the client disconnects.
 * `POST /api/scenes/:id/polish` - **Pass 5**: Generate translation polish recommendations.
+* `GET /api/scenes/chapters/:chapterId` - List a chapter's scenes in sequence order.
+* `GET /api/scenes/:id` - Fetch a single scene.
+* `PATCH /api/scenes/:id` - Update `rawText` (auto-splits oversized scenes) or attributes (`translatedText`, `finalText`, `polishEdits`, `status`); mixed payloads are rejected.
+* `DELETE /api/scenes/:id` - Delete a scene and renumber the chapter's remaining scenes.
+* `DELETE /api/scenes/chapters/:chapterId` - Delete all scenes for a chapter.
+
+### ⚙️ Settings Endpoints
+* `GET|POST|PATCH|DELETE /api/settings/genres[/:id]` - Manage genres.
+* `GET|POST|PATCH|DELETE /api/settings/ai-models[/:id]` - Manage configured AI models (used by model resolution).
+
+### 🔌 LLM Proxy
+* `POST /api/llm` - Forward OpenAI-compatible chat completion requests to the configured local LLM (`OLLAMA_URL` / `LM_STUDIO_URL`).
 
 ---
 
@@ -245,16 +267,20 @@ Running large local models (such as **Qwen-35B**) on consumer grade GPUs (e.g. 8
 
 ### The Hook Compression Solution
 To combat prompt prefill latencies during analysis and segmentation, V5 introduces **Hook Compression**:
-* Extracted paragraphs are cleanly trimmed at sentence boundaries (~first 120 characters).
-* Only these highly compressed "transitional hooks" are sent in prompt payloads.
-* **Results**: Prompts are shrunk by **90%**, slashing local LLM prefill times from minutes to a few seconds, while maintaining narrative continuity.
+* Extracted paragraphs are cleanly trimmed at sentence boundaries (~first 300 characters).
+* Only these highly compressed "transitional hooks" are sent in prompt payloads for oversized chapters; smaller chapters (<25k chars) send the full text.
+* **Results**: Prompts are shrunk dramatically, slashing local LLM prefill times from minutes to a few seconds, while maintaining narrative continuity.
 
 ### Config Example (Ollama / Local LLM Config):
 To configure local Ollama/LM Studio inference, set your `.env` variables under `backend/.env`:
 ```env
-LM_STUDIO_URL=http://localhost:11434
-OPENAI_MODEL=qwen2.5:latest
+# LLM endpoint (OpenAI-compatible). LM Studio default: http://localhost:1234, Ollama: http://localhost:11434
+LM_STUDIO_URL=http://localhost:1234
+# Optional bind/network controls
+# HOST=127.0.0.1            # bind address (loopback by default)
+# CORS_ORIGIN=http://localhost:5173
 ```
+The model itself is selected in **Settings → AI Models** (or auto-resolved from the first model the LLM server reports).
 
 ---
 

@@ -20,7 +20,7 @@ export function ContextLibrary() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [terms, setTerms] = useState<DetailedGlossaryTerm[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const seriesId = Number(searchParams.get("seriesId") || "1");
 
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -38,37 +38,40 @@ export function ContextLibrary() {
   ];
 
   useEffect(() => {
-    loadTerms();
+    let cancelled = false;
+    getSeriesGlossaryDetailed(seriesId)
+      .then((data) => {
+        if (!cancelled) setTerms(data);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) {
+          void showError(
+            "Failed to Load Glossary",
+            "Could not load the terms for this series.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [seriesId]);
-
-  async function loadTerms() {
-    setIsLoading(true);
-    try {
-      const data = await getSeriesGlossaryDetailed(seriesId);
-      setTerms(data);
-    } catch (err) {
-      console.error(err);
-      void showError(
-        "Failed to Load Glossary",
-        "Could not load the terms for this series.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   async function handleReject(termId: number) {
     try {
-      // Backend now DELETES the record if status is 'rejected'
+      // 'rejected' is a soft status — the row stays but stops being used
       await updateGlossaryTerm(termId, { status: "rejected" });
       void showSuccess(
-        "Term Deleted",
-        `The term has been removed from the library.`,
+        "Term Rejected",
+        `The term has been marked as rejected and removed from the active library.`,
       );
       setTerms((prev) => prev.filter((t) => t.id !== termId));
     } catch (err) {
       console.error(err);
-      void showError("Delete Failed", "Could not remove the term.");
+      void showError("Reject Failed", "Could not reject the term.");
     }
   }
 
@@ -83,7 +86,7 @@ export function ContextLibrary() {
     try {
       await updateGlossaryTerm(termId, {
         termEn: editRendering,
-        type: editType as any,
+        type: editType,
       });
       setTerms((prev) =>
         prev.map((t) =>

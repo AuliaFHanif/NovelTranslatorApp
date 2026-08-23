@@ -139,7 +139,6 @@ export function Translation() {
 
   useEffect(() => {
     void runConnectionTest(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seriesId, chapterId]);
 
   useEffect(() => {
@@ -496,13 +495,11 @@ export function Translation() {
               model: modelName,
             });
             if (result.terms && result.terms.length > 0) {
-              const normalizedTerms = result.terms.map((t: any) => ({
+              const normalizedTerms = result.terms.map((t) => ({
                 ...t,
                 context: t.context || "",
               }));
-              allTerms.push(
-                ...(normalizedTerms as unknown as GlossaryCandidate[]),
-              );
+              allTerms.push(...normalizedTerms);
             }
             completed++;
           } catch (err) {
@@ -519,7 +516,7 @@ export function Translation() {
         const seenTerms = new Set<string>();
         const filteredTerms: GlossaryCandidate[] = [];
         for (const t of allTerms) {
-          if (t.existingId !== null || (t as any).matchType !== "new") {
+          if (t.existingId !== null || t.matchType !== "new") {
             continue;
           }
           const norm = t.term.trim().toLowerCase().normalize("NFKC");
@@ -848,7 +845,7 @@ export function Translation() {
       const seenTerms = new Set<string>();
       const filteredTerms: GlossaryCandidate[] = [];
       for (const t of allTerms) {
-        if (t.existingId !== null || (t as any).matchType !== "new") continue;
+        if (t.existingId !== null || t.matchType !== "new") continue;
         const norm = t.term.trim().toLowerCase().normalize("NFKC");
         if (seenTerms.has(norm)) continue;
         seenTerms.add(norm);
@@ -873,7 +870,7 @@ export function Translation() {
           term: t.term,
           type: t.type,
           proposedTranslation: t.proposedTranslation || t.term,
-          definition: (t as any).definition || t.term,
+          definition: t.definition || t.term,
           confidence: t.confidence,
         }));
         await bulkApproveTermsToScene(seriesId, chapter?.Series?.language || "zh", selectedTerms);
@@ -1032,7 +1029,7 @@ export function Translation() {
             to={`/series/${seriesId}`}
             className="hover:text-[#4A3D39] transition-colors"
           >
-            &larr; {(chapter as any).Series?.title || "Series"}
+            &larr; {chapter.Series?.title || "Series"}
           </Link>
           <span className="mx-3 text-[#d8cdbd]">&rsaquo;</span>
           <span className="text-[#4A3D39]">CHAPTER {chapter.number}</span>
@@ -1388,7 +1385,10 @@ export function Translation() {
                               </h5>
                               <div className="space-y-1">
                                 {selectedScene.analysis.linguistic.fourCharacterIdioms!.map(
-                                  (item: any, idx: number) => (
+                                  (
+                                    item: { idiom: string; meaning: string },
+                                    idx: number,
+                                  ) => (
                                     <div
                                       key={idx}
                                       className="text-[8px] bg-white/40 p-1.5 rounded border border-[#d8cdbd]/20"

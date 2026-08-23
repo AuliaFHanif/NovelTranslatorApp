@@ -59,7 +59,6 @@ const CATEGORY_COLORS: Record<Category, { bg: string; text: string; border: stri
 export function PolishSelectionPanel({
   edits,
   translatedText,
-  finalText: _finalText,
   onApplyEdits,
   onClose,
 }: PolishSelectionPanelProps) {

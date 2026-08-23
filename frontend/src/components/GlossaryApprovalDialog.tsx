@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Dialog,
@@ -28,6 +28,124 @@ interface CategoryizedTerms {
   conflictTerms: ConflictedTerm[];
 }
 
+interface TermSectionProps {
+  title: string;
+  terms: (GlossaryCandidate | ConflictedTerm)[];
+  editable?: boolean;
+  section?: "new" | "existing" | "conflict";
+  selectedKeys: Set<string>;
+  editValues: Record<string, string>;
+  onToggle: (key: string) => void;
+  onEditChange: (key: string, value: string) => void;
+}
+
+const getCandidateKey = (cand: GlossaryCandidate | ConflictedTerm) =>
+  `${cand.term}|${cand.type}`;
+
+function TermSection({
+  title,
+  terms: sectionTerms,
+  editable = true,
+  section = "new",
+  selectedKeys,
+  editValues,
+  onToggle,
+  onEditChange,
+}: TermSectionProps) {
+  if (sectionTerms.length === 0) return null;
+
+  return (
+    <div className="mb-6">
+      <div className="text-[11px] tracking-[0.2em] font-sans text-[#a0908b] uppercase mb-3 pb-2 border-b border-[#e8dfcf] px-2 font-bold">
+        {title} ({sectionTerms.length})
+      </div>
+      <div className="flex flex-col gap-1">
+        {sectionTerms.map((term) => {
+          const key = getCandidateKey(term);
+          const isExisting = section === "existing";
+          const isConflict = section === "conflict";
+          const opacity = editable ? "" : "opacity-60";
+
+          return (
+            <div
+              key={key}
+              className={`flex items-start text-sm font-serif px-2 py-4 rounded-sm transition-colors border-b border-[#f2eadc] last:border-0 ${
+                editable ? "hover:bg-[#f2eadc]/20" : "bg-[#f2eadc]/10"
+              } ${opacity}`}
+            >
+              <div className="w-8 pt-1">
+                {editable && (
+                  <input
+                    type="checkbox"
+                    checked={selectedKeys.has(key)}
+                    onChange={() => onToggle(key)}
+                    className="w-4 h-4 rounded border-[#d8cdbd] accent-[#8b2626] outline-none cursor-pointer"
+                  />
+                )}
+                {!editable && (
+                  <div className="w-4 h-4 rounded border border-[#d8cdbd] bg-[#e8dfcf] flex items-center justify-center text-[8px]">
+                    ✓
+                  </div>
+                )}
+              </div>
+              <div className="w-1/3 flex flex-col pr-6">
+                <span className="text-[#4A3D39] font-bold text-[15px] mb-1 leading-tight">
+                  {term.term}
+                </span>
+                <span className="text-[#a0908b] text-[11px] leading-snug italic line-clamp-3">
+                  {term.context ||
+                    term.appearances?.[0]?.context ||
+                    "No context available."}
+                </span>
+              </div>
+              <div className="flex-1">
+                {isExisting && (
+                  <div className="text-sm text-[#4A3D39] p-2 bg-[#f2eadc]/20 rounded-sm">
+                    <div className="font-bold">
+                      {(term as ConflictedTerm).existingTranslation}
+                    </div>
+                    <div className="text-[9px] text-[#a0908b] mt-1">
+                      Already in library • Status:{" "}
+                      {(term as ConflictedTerm).existingStatus}
+                    </div>
+                  </div>
+                )}
+                {isConflict && (
+                  <div className="text-sm text-[#4A3D39] p-2 bg-[#fff5f5] rounded-sm border border-[#f5e6e6]">
+                    <div className="text-[9px] text-[#a0908b] mb-1">New:</div>
+                    <div className="font-bold text-[#4A3D39]">
+                      {term.proposedTranslation}
+                    </div>
+                  </div>
+                )}
+                {editable && !isExisting && !isConflict && (
+                  <>
+                    <Input
+                      value={editValues[key] || ""}
+                      onChange={(e) => onEditChange(key, e.target.value)}
+                      className="h-9 bg-white border-[#d8cdbd] text-[#4A3D39] text-sm focus-visible:ring-[#8b2626]/20"
+                      placeholder="Enter English rendering..."
+                    />
+                    <div className="mt-1 flex gap-2">
+                      <span className="text-[9px] tracking-wider text-[#a0908b] uppercase font-sans">
+                        Confidence:{" "}
+                        {Math.round((term.confidence || 0.5) * 100)}%
+                      </span>
+                      <span className="text-[9px] tracking-wider text-[#a0908b] uppercase font-sans">
+                        | Type: {term.type || "term"}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function GlossaryApprovalDialog({
   isOpen,
   onOpenChange,
@@ -42,12 +160,46 @@ export function GlossaryApprovalDialog({
   const [editValues, setEditValues] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConflictDialog, setShowConflictDialog] = useState(false);
-  const [categorized, setCategorized] = useState<CategoryizedTerms>({
-    newTerms: [],
-    existingTerms: [],
-    conflictTerms: [],
-  });
   const allowCloseRef = useRef(false);
+
+  // Derive the categorized term lists during render (was setState-in-effect).
+  const categorized = useMemo<CategoryizedTerms>(() => {
+    if (!isOpen || terms.length === 0) {
+      return { newTerms: [], existingTerms: [], conflictTerms: [] };
+    }
+    // Normalize term structure: backend returns context as top-level field
+    const normalizedTerms = terms.map((t) => ({
+      ...t,
+      // Ensure appearances array exists for consistent access patterns
+      appearances:
+        t.appearances ||
+        (t.context
+          ? [{ context: t.context, confidence: t.confidence || 0.8 }]
+          : []),
+    }));
+    return {
+      newTerms: normalizedTerms,
+      existingTerms: [],
+      conflictTerms: [],
+    };
+  }, [isOpen, terms]);
+
+  // Reset selection/edit state whenever the dialog opens with a new term set.
+  // Adjusting state during render (guarded) is the React-blessed reset pattern.
+  const [lastTermsKey, setLastTermsKey] = useState("");
+  const termsKey = isOpen ? terms.map(getCandidateKey).join("|") : "";
+  if (termsKey && termsKey !== lastTermsKey) {
+    setLastTermsKey(termsKey);
+    setSelectedKeys(new Set(categorized.newTerms.map(getCandidateKey)));
+    setEditValues(
+      Object.fromEntries(
+        categorized.newTerms.map((t) => [
+          getCandidateKey(t),
+          t.proposedTranslation || "",
+        ]),
+      ),
+    );
+  }
 
   const handleOpenChange = (open: boolean) => {
     // Only allow closing if it's an explicit button action
@@ -64,43 +216,15 @@ export function GlossaryApprovalDialog({
     onOpenChange(false);
   };
 
-  // Helper to get unique key for a candidate
-  const getCandidateKey = (cand: GlossaryCandidate | ConflictedTerm) =>
-    `${cand.term}|${cand.type}`;
-
-  useEffect(() => {
-    if (isOpen && terms.length > 0) {
-      // Initially just treat all as new terms until we submit
-      // Normalize term structure: backend returns context as top-level field
-      const normalizedTerms = terms.map((t: any) => ({
-        ...t,
-        // Ensure appearances array exists for consistent access patterns
-        appearances:
-          t.appearances ||
-          (t.context
-            ? [{ context: t.context, confidence: t.confidence || 0.8 }]
-            : []),
-      }));
-
-      setCategorized({
-        newTerms: normalizedTerms,
-        existingTerms: [],
-        conflictTerms: [],
-      });
-      setSelectedKeys(new Set(normalizedTerms.map(getCandidateKey)));
-      const initialEdits: Record<string, string> = {};
-      normalizedTerms.forEach((t: any) => {
-        initialEdits[getCandidateKey(t)] = t.proposedTranslation || "";
-      });
-      setEditValues(initialEdits);
-    }
-  }, [isOpen, terms]);
-
   const handleToggle = (key: string) => {
     const next = new Set(selectedKeys);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     setSelectedKeys(next);
+  };
+
+  const handleEditChange = (key: string, value: string) => {
+    setEditValues((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleApproveSelected = async () => {
@@ -120,7 +244,7 @@ export function GlossaryApprovalDialog({
           type: t.type,
           proposedTranslation:
             editValues[getCandidateKey(t)] || t.proposedTranslation || "",
-          definition: (t as any).definition || (t as any).context || "",
+          definition: t.definition || t.context || "",
           confidence: t.confidence,
         }));
 
@@ -149,124 +273,12 @@ export function GlossaryApprovalDialog({
     }
   };
 
-  const handleConflictResolved = async (
-    _resolved: Array<ConflictedTerm & { resolution: string }>,
-  ) => {
+  const handleConflictResolved = async () => {
     // Backend has already processed the resolutions via endpoint
     // Just confirm completion and close dialogs
     setShowConflictDialog(false);
     if (onApproved) onApproved();
     closeDialog();
-  };
-
-  const TermSection = ({
-    title,
-    terms: sectionTerms,
-    editable = true,
-    section = "new",
-  }: {
-    title: string;
-    terms: (GlossaryCandidate | ConflictedTerm)[];
-    editable?: boolean;
-    section?: "new" | "existing" | "conflict";
-  }) => {
-    if (sectionTerms.length === 0) return null;
-
-    return (
-      <div className="mb-6">
-        <div className="text-[11px] tracking-[0.2em] font-sans text-[#a0908b] uppercase mb-3 pb-2 border-b border-[#e8dfcf] px-2 font-bold">
-          {title} ({sectionTerms.length})
-        </div>
-        <div className="flex flex-col gap-1">
-          {sectionTerms.map((term) => {
-            const key = getCandidateKey(term);
-            const isExisting = section === "existing";
-            const isConflict = section === "conflict";
-            const opacity = editable ? "" : "opacity-60";
-
-            return (
-              <div
-                key={key}
-                className={`flex items-start text-sm font-serif px-2 py-4 rounded-sm transition-colors border-b border-[#f2eadc] last:border-0 ${
-                  editable ? "hover:bg-[#f2eadc]/20" : "bg-[#f2eadc]/10"
-                } ${opacity}`}
-              >
-                <div className="w-8 pt-1">
-                  {editable && (
-                    <input
-                      type="checkbox"
-                      checked={selectedKeys.has(key)}
-                      onChange={() => handleToggle(key)}
-                      className="w-4 h-4 rounded border-[#d8cdbd] accent-[#8b2626] outline-none cursor-pointer"
-                    />
-                  )}
-                  {!editable && (
-                    <div className="w-4 h-4 rounded border border-[#d8cdbd] bg-[#e8dfcf] flex items-center justify-center text-[8px]">
-                      ✓
-                    </div>
-                  )}
-                </div>
-                <div className="w-1/3 flex flex-col pr-6">
-                  <span className="text-[#4A3D39] font-bold text-[15px] mb-1 leading-tight">
-                    {term.term}
-                  </span>
-                  <span className="text-[#a0908b] text-[11px] leading-snug italic line-clamp-3">
-                    {(term as any).context ||
-                      term.appearances?.[0]?.context ||
-                      "No context available."}
-                  </span>
-                </div>
-                <div className="flex-1">
-                  {isExisting && (
-                    <div className="text-sm text-[#4A3D39] p-2 bg-[#f2eadc]/20 rounded-sm">
-                      <div className="font-bold">
-                        {(term as any).existingTranslation}
-                      </div>
-                      <div className="text-[9px] text-[#a0908b] mt-1">
-                        Already in library • Status:{" "}
-                        {(term as any).existingStatus}
-                      </div>
-                    </div>
-                  )}
-                  {isConflict && (
-                    <div className="text-sm text-[#4A3D39] p-2 bg-[#fff5f5] rounded-sm border border-[#f5e6e6]">
-                      <div className="text-[9px] text-[#a0908b] mb-1">New:</div>
-                      <div className="font-bold text-[#4A3D39]">
-                        {term.proposedTranslation}
-                      </div>
-                    </div>
-                  )}
-                  {editable && !isExisting && !isConflict && (
-                    <>
-                      <Input
-                        value={editValues[key] || ""}
-                        onChange={(e) =>
-                          setEditValues((prev) => ({
-                            ...prev,
-                            [key]: e.target.value,
-                          }))
-                        }
-                        className="h-9 bg-white border-[#d8cdbd] text-[#4A3D39] text-sm focus-visible:ring-[#8b2626]/20"
-                        placeholder="Enter English rendering..."
-                      />
-                      <div className="mt-1 flex gap-2">
-                        <span className="text-[9px] tracking-wider text-[#a0908b] uppercase font-sans">
-                          Confidence:{" "}
-                          {Math.round((term.confidence || 0.5) * 100)}%
-                        </span>
-                        <span className="text-[9px] tracking-wider text-[#a0908b] uppercase font-sans">
-                          | Type: {term.type || "term"}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
   };
 
   return (
@@ -292,6 +304,10 @@ export function GlossaryApprovalDialog({
               terms={categorized.newTerms}
               editable
               section="new"
+              selectedKeys={selectedKeys}
+              editValues={editValues}
+              onToggle={handleToggle}
+              onEditChange={handleEditChange}
             />
 
             <TermSection
@@ -299,6 +315,10 @@ export function GlossaryApprovalDialog({
               terms={categorized.existingTerms}
               editable={false}
               section="existing"
+              selectedKeys={selectedKeys}
+              editValues={editValues}
+              onToggle={handleToggle}
+              onEditChange={handleEditChange}
             />
 
             <TermSection
@@ -306,6 +326,10 @@ export function GlossaryApprovalDialog({
               terms={categorized.conflictTerms}
               editable={false}
               section="conflict"
+              selectedKeys={selectedKeys}
+              editValues={editValues}
+              onToggle={handleToggle}
+              onEditChange={handleEditChange}
             />
           </div>
 
@@ -339,7 +363,7 @@ export function GlossaryApprovalDialog({
         isOpen={showConflictDialog}
         onOpenChange={setShowConflictDialog}
         conflicts={categorized.conflictTerms}
-        onResolved={handleConflictResolved}
+        onResolved={() => void handleConflictResolved()}
       />
     </>
   );
