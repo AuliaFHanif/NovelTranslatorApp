@@ -87,6 +87,11 @@ export function Translation() {
   const [isTranslating, setIsTranslating] = useState(false);
   const [thinkingText, setThinkingText] = useState("");
   const [showThinking, setShowThinking] = useState(true);
+  // Large scenes are translated in sequential parts; this is the part in flight.
+  const [translationProgress, setTranslationProgress] = useState<{
+    chunk: number;
+    total: number;
+  } | null>(null);
   const thinkingRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -269,6 +274,7 @@ export function Translation() {
       setIsRunningPass(true);
       setIsTranslating(true);
       setThinkingText("");
+      setTranslationProgress(null);
       setEditableTranslation(""); // Clear and lock editor for streaming
 
       let streamedText = "";
@@ -287,6 +293,8 @@ export function Translation() {
         },
         // Reasoning arrives on its own channel — show it while the model works.
         (reasoning) => setThinkingText((prev) => prev + reasoning),
+        // Large scenes are translated in parts; surface which one is running.
+        (progress) => setTranslationProgress(progress),
       );
 
       await loadTranslationChapter();
@@ -1576,6 +1584,9 @@ export function Translation() {
                 >
                   <span className="text-[9px] tracking-[0.2em] font-sans uppercase font-bold text-[#8B2626]">
                     {isTranslating ? "AI Reasoning — live" : "AI Reasoning"}
+                    {translationProgress && translationProgress.total > 1
+                      ? ` · part ${translationProgress.chunk}/${translationProgress.total}`
+                      : ""}
                   </span>
                   <span className="text-[9px] font-sans text-[#a0908b] uppercase tracking-widest">
                     {showThinking ? "hide" : "show"}

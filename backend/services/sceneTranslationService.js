@@ -11,6 +11,16 @@ const MIN_TRANSLATION_LENGTH_RATIO = 0.22;
 const MIN_GLOSSARY_COVERAGE = 0.45;
 const MAX_OUTPUT_TOKENS = 16384;
 
+// A large scene is translated in sequential chunks rather than one request. This is
+// the only per-chunk lever for reasoning budget: the server's --reasoning-budget is
+// global (CLI-only, no per-request field), so splitting multiplies the thinking
+// available to a big scene without inflating the analysis pass.
+const MAX_CHUNK_CHARS = 2500;
+
+// How much of the previous chunk's translation is handed to the next chunk as
+// continuity context (voice, terminology, pronouns already resolved).
+const CHUNK_CONTEXT_TAIL_CHARS = 600;
+
 class SceneTranslationService {
   /**
    * Build context-rich prompt for scene translation
@@ -72,33 +82,51 @@ class SceneTranslationService {
    * Run translation on a scene — always single prompt, full context
    */
   async translateScene(sceneId, options = {}) {
-    const { messages, model, scene, context, prompt } =
+    const { model, scene, context } =
       await this.buildSceneTranslationContext(sceneId, options);
 
+    const language = scene.Chapter.Series.language;
+    const chunks = this.splitIntoChunks(scene.rawText, options.maxChunkChars);
+
     console.log(
-      `[Translation] Scene ${sceneId}: Sending full prompt to LLM (${model})`,
+      `[Translation] Scene ${sceneId}: translating ${chunks.length} chunk(s) with ${model}`,
     );
 
-    const cleaned = await this._translateWithRetry({
-      sceneId,
-      model,
-      messages,
-      context,
-      sourceText: prompt.sourceText,
-      language: scene.Chapter.Series.language,
-      options,
-    });
+    const translated = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const chunkContext = this.buildChunkContext(
+        context,
+        chunks.length,
+        i,
+        translated,
+      );
+      const { messages } = this.buildPrompt(chunks[i], chunkContext, language);
+
+      const cleaned = await this._translateWithRetry({
+        sceneId,
+        model,
+        messages,
+        context: chunkContext,
+        sourceText: chunks[i],
+        language,
+        options,
+      });
+
+      translated.push(cleaned);
+    }
+
+    const stitched = translated.join("\n\n");
 
     // Generate context summary for NEXT scene
-    const summary = await this.generateContextSummary(cleaned);
+    const summary = await this.generateContextSummary(stitched);
 
     await scene.update({
-      translatedText: cleaned,
+      translatedText: stitched,
       status: "translated",
       contextSummary: summary,
     });
 
-    return { scene, translation: cleaned };
+    return { scene, translation: stitched };
   }
 
   async _translateWithRetry({
@@ -317,6 +345,24 @@ Key principles:
       userParts.push(`Scene Summary: ${context.analysis.summary}`);
     }
 
+    // Chunked translation: the scene was too large for one request, so this prompt
+    // carries one part of it. Tell the model explicitly what is expected, otherwise
+    // it tends to summarise, add headings, or retranslate the preceding text.
+    if (context.chunkInfo && context.chunkInfo.total > 1) {
+      userParts.push(
+        `This is part ${context.chunkInfo.index} of ${context.chunkInfo.total} of one continuous scene, ` +
+          `split only because of its length. Translate ONLY the passage given at the end. ` +
+          `Do not summarise it, do not add headings, labels or commentary, and do not repeat ` +
+          `anything from the preceding text.`,
+      );
+    }
+
+    if (context.previousChunkTail) {
+      userParts.push(
+        `Preceding part of this scene, already translated (for continuity and voice only — do NOT retranslate it):\n${context.previousChunkTail}`,
+      );
+    }
+
     userParts.push(`Translate this scene:\n\n${rawText}`);
 
     const messages = [
@@ -327,6 +373,104 @@ Key principles:
     return {
       messages,
       sourceText: rawText,
+    };
+  }
+
+  /**
+   * Split a scene's source text into translation chunks at paragraph boundaries.
+   * Paragraphs are never split unless a single one exceeds the budget on its own.
+   */
+  splitIntoChunks(rawText, maxChars = MAX_CHUNK_CHARS) {
+    const text = (rawText || "").trim();
+    if (!text) return [];
+
+    // Client-supplied sizes are clamped: a tiny value would fan a scene out into
+    // hundreds of requests.
+    const requested = Number(maxChars);
+    const budget = Number.isFinite(requested)
+      ? Math.min(Math.max(requested, 500), 20000)
+      : MAX_CHUNK_CHARS;
+
+    if (text.length <= budget) return [text];
+
+    const paragraphs = text
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    const chunks = [];
+    let current = "";
+
+    for (const paragraph of paragraphs) {
+      if (paragraph.length > budget) {
+        if (current) {
+          chunks.push(current);
+          current = "";
+        }
+        chunks.push(...this._splitOversizedParagraph(paragraph, budget));
+        continue;
+      }
+
+      if (current && current.length + paragraph.length + 2 > budget) {
+        chunks.push(current);
+        current = paragraph;
+      } else {
+        current = current ? `${current}\n\n${paragraph}` : paragraph;
+      }
+    }
+
+    if (current) chunks.push(current);
+    return chunks;
+  }
+
+  _splitOversizedParagraph(paragraph, maxChars) {
+    // Sentence-aware greedy packing; falls back to fixed windows if a single
+    // sentence is still larger than the budget (huge run-on paragraphs).
+    const sentences = paragraph
+      .split(/(?<=[。！？…”」』!?.])\s*/)
+      .filter((s) => s && s.length);
+
+    const out = [];
+    let current = "";
+
+    for (const sentence of sentences) {
+      if (sentence.length > maxChars) {
+        if (current) {
+          out.push(current);
+          current = "";
+        }
+        for (let i = 0; i < sentence.length; i += maxChars) {
+          out.push(sentence.slice(i, i + maxChars));
+        }
+        continue;
+      }
+
+      if (current && current.length + sentence.length > maxChars) {
+        out.push(current);
+        current = sentence;
+      } else {
+        current = current ? current + sentence : sentence;
+      }
+    }
+
+    if (current) out.push(current);
+    return out;
+  }
+
+  /**
+   * Context for one chunk of a scene: the parent's full context (analysis, glossary,
+   * series info) plus which part this is and the tail of the previous translation.
+   */
+  buildChunkContext(baseContext, total, index, translatedSoFar) {
+    const previous = translatedSoFar.length
+      ? translatedSoFar[translatedSoFar.length - 1]
+      : "";
+    return {
+      ...baseContext,
+      chunkInfo: total > 1 ? { index: index + 1, total } : null,
+      previousChunkTail: previous
+        ? previous.slice(-CHUNK_CONTEXT_TAIL_CHARS)
+        : null,
     };
   }
 

@@ -178,28 +178,68 @@ router.post("/:id/translate/stream", async (req, res) => {
     /abort|cancel/i.test(error?.message || "");
 
   try {
-    const { messages, model, scene, context, prompt } =
+    const { model, scene, context } =
       await sceneTranslation.buildSceneTranslationContext(sceneId, req.body);
+
+    const language = scene.Chapter?.Series?.language || "zh";
+    const chunks = sceneTranslation.splitIntoChunks(
+      scene.rawText,
+      req.body.maxChunkChars,
+    );
 
     if (aborted) return res.end();
 
-    const stream = await llmClient.streamChatCompletion(
-      {
-        model,
-        messages,
-        temperature: req.body.temperature ?? 0.3,
-        top_p: req.body.top_p ?? 0.95,
-        max_tokens: req.body.max_tokens || 16384,
-      },
-      { signal: controller.signal },
+    console.log(
+      `[Streaming Translation] Scene ${sceneId}: translating ${chunks.length} chunk(s)`,
     );
 
-    let fullText = "";
-    let tempBuffer = "";
-    let inThink = false;
-    let inAnalysis = false;
+    // Scenes above the chunk budget are translated as several sequential requests.
+    // Each chunk gets its own reasoning budget (the server's --reasoning-budget is
+    // global, so this is the only way to give a large scene more deliberation),
+    // while analysis and glossary stay attached to the parent scene and are sent
+    // with every chunk.
+    const translatedChunks = [];
 
-    try {
+    for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+      if (aborted) break;
+
+      // Counted progress so the client can show which part is in flight.
+      res.write(
+        `data: ${JSON.stringify({
+          progress: { chunk: chunkIndex + 1, total: chunks.length },
+        })}\n\n`,
+      );
+
+      const chunkContext = sceneTranslation.buildChunkContext(
+        context,
+        chunks.length,
+        chunkIndex,
+        translatedChunks,
+      );
+      const { messages } = sceneTranslation.buildPrompt(
+        chunks[chunkIndex],
+        chunkContext,
+        language,
+      );
+
+      const stream = await llmClient.streamChatCompletion(
+        {
+          model,
+          messages,
+          temperature: req.body.temperature ?? 0.3,
+          top_p: req.body.top_p ?? 0.95,
+          max_tokens: req.body.max_tokens || 16384,
+        },
+        { signal: controller.signal },
+      );
+
+      let chunkText = "";
+      // Tag-parsing state is per chunk.
+      let tempBuffer = "";
+      let inThink = false;
+      let inAnalysis = false;
+
+      try {
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta || {};
 
@@ -215,7 +255,7 @@ router.post("/:id/translate/stream", async (req, res) => {
         const content = delta.content || "";
         if (!content) continue;
 
-        fullText += content;
+        chunkText += content;
 
         let toSend = ""; // translation text for this chunk
         // Reasoning text for this chunk: streamed to the UI so the user can watch
@@ -284,14 +324,45 @@ router.post("/:id/translate/stream", async (req, res) => {
       }
     }
 
-    if (aborted) return res.end();
+      if (aborted) return res.end();
 
-    if (tempBuffer && !inThink && !inAnalysis) {
-      res.write(`data: ${JSON.stringify({ content: tempBuffer })}\n\n`);
+      if (tempBuffer && !inThink && !inAnalysis) {
+        res.write(`data: ${JSON.stringify({ content: tempBuffer })}\n\n`);
+      }
+
+      const cleanedChunk = sceneTranslation.stripThinking(chunkText);
+
+      // Never carry on with a chunk that produced nothing: the stitched scene would
+      // be missing a section while still being marked translated.
+      if (!cleanedChunk) {
+        console.warn(
+          `[Streaming Translation] Scene ${sceneId}: chunk ${chunkIndex + 1}/${chunks.length} returned no translation text — not saving.`,
+        );
+        finished = true;
+        res.write(
+          `data: ${JSON.stringify({
+            error:
+              "The model produced reasoning but no translation text (it may have used the whole token budget thinking). Nothing was saved — try again.",
+          })}\n\n`,
+        );
+        res.end();
+        return;
+      }
+
+      translatedChunks.push(cleanedChunk);
+
+      // Keep what the client has seen identical to what will be saved.
+      if (chunkIndex < chunks.length - 1) {
+        res.write(`data: ${JSON.stringify({ content: "\n\n" })}\n\n`);
+      }
     }
 
+    if (aborted) return res.end();
+
     // Process complete text database updates after stream completes successfully
-    const cleaned = sceneTranslation.stripThinking(fullText);
+    const cleaned = sceneTranslation.stripThinking(
+      translatedChunks.join("\n\n"),
+    );
 
     // A reasoning model can spend the entire generation thinking and emit no
     // translation at all. Saving that would mark the scene "translated" with empty
