@@ -66,7 +66,7 @@ sequelize
   .authenticate()
   .then(() => {
     console.log("✓ Database connection successful");
-    app.listen(PORT, HOST, () => {
+    const server = app.listen(PORT, HOST, () => {
       console.log(`✓ Server running on http://${HOST}:${PORT}`);
       console.log(`✓ API endpoints:`);
       console.log(`  - GET  /api/series         (list all series)`);
@@ -80,6 +80,16 @@ sequelize
       console.log(`  - POST /api/scenes/:id/translate`);
       console.log(`  - POST /api/scenes/:id/polish`);
     });
+
+    // AI-backed routes can legitimately run for minutes: with the model's reasoning
+    // phase enabled, tone/narrative analysis measures ~2.5 min for a mid-size scene
+    // and longer for big ones. Node's default requestTimeout (5 min) destroys the
+    // connection mid-request, which the UI can only report as a generic failure, so
+    // align the HTTP timeouts with the LLM client budget (LLM_TIMEOUT, 15 min default).
+    const requestTimeoutMs = parseInt(process.env.LLM_TIMEOUT, 10) || 900000;
+    server.requestTimeout = requestTimeoutMs;
+    server.headersTimeout = requestTimeoutMs;
+    server.keepAliveTimeout = 65000;
   })
   .catch((err) => {
     console.error("✗ Database connection failed:", err.message);

@@ -72,14 +72,19 @@ ${paragraphs.map((p, i) => `[Paragraph ${i}]\n${useFullText ? p.text : compressP
 
   console.log(`[Segmentation] Calling AI model (${model}) to segment ${paragraphs.length} paragraphs...`);
   
-  // Call AI with flexible json_object format and high max_tokens to accommodate reasoning models
-  const content = await llmClient.chatCompletion({
-    model,
-    messages,
-    response_format: { type: "json_object" },
-    temperature: 0.1,
-    max_tokens: 4000, // Generous token limit to prevent Qwen reasoning truncation
-  });
+  // Scene splitting is mechanical: the model just has to find boundaries and emit
+  // JSON, so skip its reasoning phase. With thinking on, a long think can swallow
+  // the whole token budget and come back as empty content.
+  const content = await llmClient.chatCompletion(
+    {
+      model,
+      messages,
+      response_format: { type: "json_object" },
+      temperature: 0.1,
+      max_tokens: 4000,
+    },
+    { disableThinking: true },
+  );
 
   if (!content) {
     throw new Error("AI returned empty content during segmentation.");

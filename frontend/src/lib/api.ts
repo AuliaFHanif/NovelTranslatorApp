@@ -554,6 +554,8 @@ export async function streamSceneTranslation(
   sceneId: number,
   model: string,
   onChunk: (text: string) => void,
+  // Reasoning stream: sent while the model thinks. Display-only — never persisted.
+  onThinking?: (text: string) => void,
 ): Promise<void> {
   const url = `${API_BASE_URL}/scenes/${sceneId}/translate/stream`;
   const response = await fetch(url, {
@@ -597,6 +599,9 @@ export async function streamSceneTranslation(
             if (data.content) {
               onChunk(data.content);
             }
+            if (data.thinking) {
+              onThinking?.(data.thinking);
+            }
           } catch (e) {
             // Only swallow JSON parse errors (partial chunks)
             // Re-throw actual application errors
@@ -616,6 +621,7 @@ export async function streamSceneTranslation(
           const data = JSON.parse(dataStr);
           if (data.error) throw new Error(data.error);
           if (data.content) onChunk(data.content);
+          if (data.thinking) onThinking?.(data.thinking);
         } catch (e) {
           if (!(e instanceof SyntaxError)) throw e;
         }

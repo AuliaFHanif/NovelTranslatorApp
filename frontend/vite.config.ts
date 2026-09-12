@@ -9,8 +9,12 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://localhost:5000",
+        target: "http://127.0.0.1:5000",
         changeOrigin: true,
+        // AI calls with reasoning enabled can exceed the defaults (scene analysis
+        // runs for minutes); without this the dev proxy cuts long requests off.
+        timeout: 900000,
+        proxyTimeout: 900000,
       },
     },
   },

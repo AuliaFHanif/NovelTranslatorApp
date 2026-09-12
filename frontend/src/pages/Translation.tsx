@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import {
@@ -81,6 +81,19 @@ export function Translation() {
     new Set(),
   );
   const [polishPanelVisible, setPolishPanelVisible] = useState(true);
+
+  // Streaming translation: the model's reasoning is forwarded on its own channel so
+  // it can be watched live without polluting the translation editor.
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [thinkingText, setThinkingText] = useState("");
+  const [showThinking, setShowThinking] = useState(true);
+  const thinkingRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (thinkingRef.current) {
+      thinkingRef.current.scrollTop = thinkingRef.current.scrollHeight;
+    }
+  }, [thinkingText]);
 
   // Simulation states
   const [isSimulating, setIsSimulating] = useState(false);
@@ -254,21 +267,40 @@ export function Translation() {
 
     try {
       setIsRunningPass(true);
+      setIsTranslating(true);
+      setThinkingText("");
       setEditableTranslation(""); // Clear and lock editor for streaming
 
       let streamedText = "";
-      await streamSceneTranslation(selectedScene.id, modelName, (chunk) => {
-        streamedText += chunk;
-        // Perform clean, inline stripping of thinking and analysis blocks on the fly
-        const cleanText = streamedText
-          .replace(/<think>[\s\S]*?<\/think>/g, "")
-          .replace(/<think>[\s\S]*/g, "")
-          .replace(/<analysis>[\s\S]*?<\/analysis>/g, "")
-          .replace(/<analysis>[\s\S]*/g, "");
-        setEditableTranslation(cleanText);
-      });
+      await streamSceneTranslation(
+        selectedScene.id,
+        modelName,
+        (chunk) => {
+          streamedText += chunk;
+          // Perform clean, inline stripping of thinking and analysis blocks on the fly
+          const cleanText = streamedText
+            .replace(/<think>[\s\S]*?<\/think>/g, "")
+            .replace(/<think>[\s\S]*/g, "")
+            .replace(/<analysis>[\s\S]*?<\/analysis>/g, "")
+            .replace(/<analysis>[\s\S]*/g, "");
+          setEditableTranslation(cleanText);
+        },
+        // Reasoning arrives on its own channel — show it while the model works.
+        (reasoning) => setThinkingText((prev) => prev + reasoning),
+      );
 
       await loadTranslationChapter();
+
+      // The backend refuses to store an empty translation, but guard here as well so
+      // an empty result can never be reported to the user as success.
+      if (!streamedText.trim()) {
+        await showError(
+          "Nothing Translated",
+          "The model returned no translation text, so nothing was saved.",
+        );
+        return;
+      }
+
       await showSuccess(
         "Translation Completed",
         `Scene ${selectedScene.sequence} has been translated.`,
@@ -280,6 +312,7 @@ export function Translation() {
       );
     } finally {
       setIsRunningPass(false);
+      setIsTranslating(false);
     }
   }
 
@@ -1533,6 +1566,31 @@ export function Translation() {
                 </Button>
               </div>
             </div>
+
+            {(isTranslating || thinkingText) && (
+              <div className="border-b border-[#d8cdbd]/70 bg-[#f2eadc]/40 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowThinking((v) => !v)}
+                  className="w-full flex items-center justify-between px-4 py-1.5 text-left hover:bg-[#f2eadc]/70 transition-colors"
+                >
+                  <span className="text-[9px] tracking-[0.2em] font-sans uppercase font-bold text-[#8B2626]">
+                    {isTranslating ? "AI Reasoning — live" : "AI Reasoning"}
+                  </span>
+                  <span className="text-[9px] font-sans text-[#a0908b] uppercase tracking-widest">
+                    {showThinking ? "hide" : "show"}
+                  </span>
+                </button>
+                {showThinking && (
+                  <div
+                    ref={thinkingRef}
+                    className="max-h-40 overflow-y-auto px-4 pb-3 font-sans text-[11px] leading-relaxed text-[#6b5b57] whitespace-pre-wrap"
+                  >
+                    {thinkingText || "Waiting for the model to start reasoning…"}
+                  </div>
+                )}
+              </div>
+            )}
 
             <textarea
               value={editableTranslation}

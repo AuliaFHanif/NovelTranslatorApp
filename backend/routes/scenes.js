@@ -201,12 +201,26 @@ router.post("/:id/translate/stream", async (req, res) => {
 
     try {
       for await (const chunk of stream) {
-        const content = chunk.choices[0]?.delta?.content || "";
+        const delta = chunk.choices[0]?.delta || {};
+
+        // This server streams the model's reasoning in its own field
+        // (`delta.reasoning_content`), separate from `delta.content`. Forward it so
+        // the editor can show the model thinking live; it is never persisted.
+        if (delta.reasoning_content && !aborted) {
+          res.write(
+            `data: ${JSON.stringify({ thinking: delta.reasoning_content })}\n\n`,
+          );
+        }
+
+        const content = delta.content || "";
         if (!content) continue;
 
         fullText += content;
 
-        let toSend = "";
+        let toSend = ""; // translation text for this chunk
+        // Reasoning text for this chunk: streamed to the UI so the user can watch
+        // the model think, but never part of the saved translation.
+        let toThink = "";
         for (let i = 0; i < content.length; i++) {
           const char = content[i];
           tempBuffer += char;
@@ -229,6 +243,8 @@ router.post("/:id/translate/stream", async (req, res) => {
               tempBuffer = tempBuffer.slice(1);
               if (!inThink && !inAnalysis) {
                 toSend += outputChar;
+              } else {
+                toThink += outputChar;
               }
             }
 
@@ -240,6 +256,8 @@ router.post("/:id/translate/stream", async (req, res) => {
                 tempBuffer = tempBuffer.slice(1);
                 if (!inThink && !inAnalysis) {
                   toSend += outputChar;
+                } else {
+                  toThink += outputChar;
                 }
               }
             }
@@ -248,6 +266,11 @@ router.post("/:id/translate/stream", async (req, res) => {
 
         if (toSend && !aborted) {
           res.write(`data: ${JSON.stringify({ content: toSend })}\n\n`);
+        }
+        // Forward the reasoning so the editor can show the model thinking live.
+        // It is never persisted — only `content` becomes the translation.
+        if (toThink && !aborted) {
+          res.write(`data: ${JSON.stringify({ thinking: toThink })}\n\n`);
         }
         if (aborted) break;
       }
@@ -269,6 +292,26 @@ router.post("/:id/translate/stream", async (req, res) => {
 
     // Process complete text database updates after stream completes successfully
     const cleaned = sceneTranslation.stripThinking(fullText);
+
+    // A reasoning model can spend the entire generation thinking and emit no
+    // translation at all. Saving that would mark the scene "translated" with empty
+    // text — the editor then shows nothing while the UI reports success. Refuse it
+    // and tell the client why, leaving the scene's stored translation untouched.
+    if (!cleaned) {
+      console.warn(
+        `[Streaming Translation] Scene ${sceneId}: reasoning-only response with no translation text — not saving.`,
+      );
+      finished = true;
+      res.write(
+        `data: ${JSON.stringify({
+          error:
+            "The model produced reasoning but no translation text (it may have used the whole token budget thinking). Nothing was saved — try again.",
+        })}\n\n`,
+      );
+      res.end();
+      return;
+    }
+
     const summary = await sceneTranslation.generateContextSummary(cleaned);
 
     await scene.update({

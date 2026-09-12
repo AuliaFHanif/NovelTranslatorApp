@@ -12,13 +12,26 @@ class LLMClient {
 
   /**
    * Standard non-streaming chat completion
+   *
+   * options.disableThinking — ask the server to skip the model's reasoning phase
+   * for this call only (llama.cpp/vLLM: `chat_template_kwargs.enable_thinking=false`).
+   * Use it for mechanical, structured work (scene splitting, glossary extraction)
+   * where reasoning only adds latency and can consume the entire token budget,
+   * returning EMPTY content with finish_reason=length — which surfaces to callers
+   * as "Invalid JSON response from LLM".
+   * Keep thinking ON where it improves output quality (tone/narrative analysis,
+   * translation).
    */
-  async chatCompletion(payload) {
+  async chatCompletion(payload, options = {}) {
     try {
-      const response = await this.client.chat.completions.create({
-        ...payload,
-        stream: false,
-      });
+      const body = { ...payload, stream: false };
+      if (options.disableThinking) {
+        body.chat_template_kwargs = {
+          ...(body.chat_template_kwargs || {}),
+          enable_thinking: false,
+        };
+      }
+      const response = await this.client.chat.completions.create(body);
       return response.choices[0].message.content;
     } catch (error) {
       this._handleError(error);

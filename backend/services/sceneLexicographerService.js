@@ -112,12 +112,17 @@ For each term, provide:
 
       const content = await this._retryWithBackoff(
         () =>
-          llmClient.chatCompletion({
-            model,
-            messages,
-            temperature: 0.1,
-            response_format: schemas.terms.unified,
-          }),
+          llmClient.chatCompletion(
+            {
+              model,
+              messages,
+              temperature: 0.1,
+              response_format: schemas.terms.unified,
+            },
+            // Glossary extraction is mechanical: skip the reasoning phase so the
+            // model emits JSON immediately instead of spending the budget thinking.
+            { disableThinking: true },
+          ),
         `term extraction for scene ${sceneId}`,
       );
 
@@ -715,16 +720,35 @@ CRITICAL: All generated strings in your JSON response (including the narrativeAn
         },
       ];
 
-      const content = await this._retryWithBackoff(
-        () =>
-          llmClient.chatCompletion({
+      // Tone/narrative analysis keeps the model's reasoning phase enabled — it
+      // measurably improves the read — but a long think can still consume the whole
+      // token budget and return EMPTY content (finish_reason=length). Fall back to a
+      // non-reasoning retry rather than failing the request.
+      const callAnalysis = (disableThinking) =>
+        llmClient.chatCompletion(
+          {
             model,
             messages,
             temperature: 0.3,
             response_format: schema,
-          }),
+          },
+          { disableThinking },
+        );
+
+      let content = await this._retryWithBackoff(
+        () => callAnalysis(false),
         `narrative analysis for scene ${sceneId}`,
       );
+
+      if (!content || !content.trim()) {
+        console.warn(
+          `[Lexicographer] Scene ${sceneId}: empty analysis response with reasoning enabled — retrying without reasoning.`,
+        );
+        content = await this._retryWithBackoff(
+          () => callAnalysis(true),
+          `narrative analysis for scene ${sceneId} (reasoning disabled)`,
+        );
+      }
 
       // Parse with error handling
       let result;
