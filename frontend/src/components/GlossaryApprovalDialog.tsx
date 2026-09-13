@@ -92,6 +92,13 @@ function TermSection({
                 <span className="text-[#4A3D39] font-bold text-[15px] mb-1 leading-tight">
                   {term.term}
                 </span>
+                {/* The English definition the extractor produced. Shown above the
+                    source snippet so the row is not mistaken for untranslated text. */}
+                {term.definition && (
+                  <span className="text-[#4A3D39] text-[11px] leading-snug mb-1">
+                    {term.definition}
+                  </span>
+                )}
                 <span className="text-[#a0908b] text-[11px] leading-snug italic line-clamp-3">
                   {term.context ||
                     term.appearances?.[0]?.context ||

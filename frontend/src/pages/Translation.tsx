@@ -92,6 +92,13 @@ export function Translation() {
     chunk: number;
     total: number;
   } | null>(null);
+  // Per-scene progress for the whole-chapter passes. They run scene by scene with no
+  // other feedback, and a chunked scene can take ~10 minutes on its own.
+  const [passProgress, setPassProgress] = useState<{
+    pass: number;
+    current: number;
+    total: number;
+  } | null>(null);
   const thinkingRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -494,7 +501,8 @@ export function Translation() {
         let failed = 0;
         const failedIds = new Set<number>();
 
-        for (const scene of scenes) {
+        for (const [index, scene] of scenes.entries()) {
+          setPassProgress({ pass, current: index + 1, total: scenes.length });
           try {
             await analyzeScene(scene.id, { model: modelName });
             completed++;
@@ -530,7 +538,8 @@ export function Translation() {
         const allTerms: GlossaryCandidate[] = [];
         const failedIds = new Set<number>();
 
-        for (const scene of scenes) {
+        for (const [index, scene] of scenes.entries()) {
+          setPassProgress({ pass, current: index + 1, total: scenes.length });
           try {
             const result = await extractSceneTerms(scene.id, {
               model: modelName,
@@ -603,7 +612,8 @@ export function Translation() {
         let completed = 0;
         let failed = 0;
 
-        for (const scene of scenes) {
+        for (const [index, scene] of scenes.entries()) {
+          setPassProgress({ pass, current: index + 1, total: scenes.length });
           try {
             await translateScene(scene.id, { model: modelName });
             completed++;
@@ -633,7 +643,8 @@ export function Translation() {
         let completed = 0;
         let failed = 0;
 
-        for (const scene of scenes) {
+        for (const [index, scene] of scenes.entries()) {
+          setPassProgress({ pass, current: index + 1, total: scenes.length });
           try {
             await polishScene(scene.id, { model: modelName });
             completed++;
@@ -667,6 +678,7 @@ export function Translation() {
       setIsRunningPass(false);
       setIsAnalyzingScene(false);
       setIsExtractingTerms(false);
+      setPassProgress(null);
     }
   }
 
@@ -1110,7 +1122,9 @@ export function Translation() {
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
               >
-                {isRunningPass && isAnalyzingScene ? "ANALYZING..." : "2. ANALYZE ALL"}
+                {passProgress?.pass === 2
+                  ? `ANALYZING ${passProgress.current}/${passProgress.total}...`
+                  : "2. ANALYZE ALL"}
               </Button>
               <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
               <Button
@@ -1124,7 +1138,9 @@ export function Translation() {
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
               >
-                {isRunningPass && isExtractingTerms ? "EXTRACTING..." : "3. EXTRACT ALL"}
+                {passProgress?.pass === 3
+                  ? `EXTRACTING ${passProgress.current}/${passProgress.total}...`
+                  : "3. EXTRACT ALL"}
               </Button>
               <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
               <Button
@@ -1136,7 +1152,9 @@ export function Translation() {
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
               >
-                4. TRANSLATE ALL
+                {passProgress?.pass === 4
+                  ? `TRANSLATING ${passProgress.current}/${passProgress.total}...`
+                  : "4. TRANSLATE ALL"}
               </Button>
               <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
               <Button
@@ -1151,7 +1169,9 @@ export function Translation() {
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#8B2626]"
               >
-                5. POLISH ALL
+                {passProgress?.pass === 5
+                  ? `POLISHING ${passProgress.current}/${passProgress.total}...`
+                  : "5. POLISH ALL"}
               </Button>
             </div>
 
