@@ -593,6 +593,15 @@ ${HOUSE_STYLE}`;
 
     let summary = taken.join("\n\n");
 
+    // A short trailing paragraph ("To be continued") can stop the loop before the
+    // budget is anywhere near used, leaving a stub that carries no context. Pull the
+    // preceding paragraph in and let the sentence trimmer below cut it down.
+    if (summary.length < MAX / 2 && taken.length < paragraphs.length) {
+      const previous = paragraphs[paragraphs.length - taken.length - 1];
+      taken.unshift(previous);
+      summary = taken.join("\n\n");
+    }
+
     if (summary.length > MAX) {
       // A single paragraph longer than the budget: keep whole sentences.
       const sentences = summary.match(/[^.!?…]+[.!?…]+["'”’]?|[^.!?…]+$/g) || [summary];
