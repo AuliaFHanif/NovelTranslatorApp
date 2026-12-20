@@ -81,11 +81,11 @@ sequelize
       console.log(`  - POST /api/scenes/:id/polish`);
     });
 
-    // AI-backed routes can legitimately run for minutes: with the model's reasoning
-    // phase enabled, tone/narrative analysis measures ~2.5 min for a mid-size scene
-    // and longer for big ones. Node's default requestTimeout (5 min) destroys the
-    // connection mid-request, which the UI can only report as a generic failure, so
-    // align the HTTP timeouts with the LLM client budget (LLM_TIMEOUT, 15 min default).
+    // AI-backed routes can legitimately run for minutes: a chunked scene translation
+    // is 3 requests of ~1-3 min each, and polish is longer still. Node's default
+    // requestTimeout (5 min) destroys the connection mid-request, which the UI can
+    // only report as a generic failure, so align the HTTP timeouts with the LLM
+    // client budget (LLM_TIMEOUT, 15 min default).
     const requestTimeoutMs = parseInt(process.env.LLM_TIMEOUT, 10) || 900000;
     server.requestTimeout = requestTimeoutMs;
     server.headersTimeout = requestTimeoutMs;

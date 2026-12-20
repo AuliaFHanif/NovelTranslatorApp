@@ -8,53 +8,6 @@ export interface Scene {
   translatedText?: string;
   finalText?: string;
   status: 'pending' | 'segmented' | 'analyzed' | 'translated' | 'polished' | 'complete';
-  analysis?: {
-    summary: string;
-    analyzedAt?: string;
-    primaryEmotion?: string;
-    emotionalIntensity?: number;
-    pacingPattern?: string;
-    emotionalTone?: {
-      primary: string;
-      intensity: number;
-    };
-    emotionalExpression?: {
-      primary: string;
-      intensity?: number;
-      directness?: string;
-    };
-    kokyu?: {
-      pattern: string;
-      avgSentenceLength: number;
-    };
-    kuaiMan?: {
-      dominantPattern?: string;
-    };
-    faceSystem?: {
-      faceThreatPresent: boolean;
-    };
-    powerDynamic?: {
-      type: string;
-    };
-    linguistic?: {
-      language: string;
-      sentenceStructure?: string;
-      proDrop?: {
-        frequency: number;
-      };
-      topicProminence?: {
-        frequency: number;
-        examples?: string[];
-      };
-      onomatopoeia?: {
-        density: string;
-      };
-      honorifics?: {
-        density: string;
-      };
-      fourCharacterIdioms?: { idiom: string; meaning: string }[];
-    };
-  };
   polishEdits?: PolishEdit[];
   contextSummary?: string;
   tokenCount: number;

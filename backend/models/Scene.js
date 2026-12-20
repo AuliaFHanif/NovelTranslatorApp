@@ -31,17 +31,6 @@ module.exports = (sequelize, DataTypes) => {
         otherKey: 'dependsOnSceneId'
       });
     }
-
-    // Helper: Get analysis summary
-    getAnalysisSummary() {
-      if (!this.analysis) return null;
-      return {
-        tone: this.analysis.tone,
-        characters: this.analysis.characters?.slice(0, 3),
-        setting: this.analysis.setting,
-        keyEvents: this.analysis.keyEvents?.slice(0, 2)
-      };
-    }
   }
 
   Scene.init({
@@ -68,7 +57,6 @@ module.exports = (sequelize, DataTypes) => {
       type: DataTypes.ENUM('pending', 'segmented', 'analyzed', 'translated', 'polished', 'complete'),
       defaultValue: 'pending'
     },
-    analysis: DataTypes.JSONB,
     polishEdits: {
       type: DataTypes.JSONB,
       defaultValue: []

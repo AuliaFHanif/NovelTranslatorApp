@@ -30,7 +30,6 @@ import {
   deleteScene,
   deleteAllScenes,
   extractSceneTerms,
-  analyzeScene,
   bulkApproveTermsToScene,
   // Real-time translation stream helper
   streamSceneTranslation,
@@ -71,15 +70,11 @@ export function Translation() {
   const [isSceneSaving, setIsSceneSaving] = useState(false);
 
   const [isExtractingTerms, setIsExtractingTerms] = useState(false);
-  const [isAnalyzingScene, setIsAnalyzingScene] = useState(false);
   const [extractedTerms, setExtractedTerms] = useState<GlossaryCandidate[]>([]);
   const [isGlossaryDialogOpen, setIsGlossaryDialogOpen] = useState(false);
   const [failedExtractionScenes, setFailedExtractionScenes] = useState<
     Set<number>
   >(new Set());
-  const [failedAnalysisScenes, setFailedAnalysisScenes] = useState<Set<number>>(
-    new Set(),
-  );
   const [polishPanelVisible, setPolishPanelVisible] = useState(true);
 
   // Streaming translation: the model's reasoning is forwarded on its own channel so
@@ -452,7 +447,7 @@ export function Translation() {
     }
   }
 
-  async function handleRunChapterPass(pass: 1 | 2 | 3 | 4 | 5) {
+  async function handleRunChapterPass(pass: 1 | 2 | 3 | 4) {
     if (!chapter) return;
 
     if (!isLmStudioOnline) {
@@ -493,44 +488,8 @@ export function Translation() {
         return;
       }
 
-      // Pass 2: Act Analysis
+      // Pass 2: Term & Name Extraction
       if (pass === 2) {
-        setIsAnalyzingScene(true);
-        setFailedAnalysisScenes(new Set());
-        let completed = 0;
-        let failed = 0;
-        const failedIds = new Set<number>();
-
-        for (const [index, scene] of scenes.entries()) {
-          setPassProgress({ pass, current: index + 1, total: scenes.length });
-          try {
-            await analyzeScene(scene.id, { model: modelName });
-            completed++;
-          } catch (err) {
-            console.error(`Failed analyzing scene ${scene.id}:`, err);
-            failedIds.add(scene.id);
-            failed++;
-          }
-        }
-
-        setFailedAnalysisScenes(failedIds);
-        await loadTranslationChapter();
-        if (failed > 0) {
-          await showInfo(
-            "Analysis Complete (with Errors)",
-            `Analyzed ${completed} scenes. ${failed} scene(s) failed - marked with ⚠️ in the scenes list.`,
-          );
-        } else {
-          await showSuccess(
-            "Analysis Complete",
-            `Analyzed all ${completed} scenes.`,
-          );
-        }
-        return;
-      }
-
-      // Pass 3: Term & Name Extraction
-      if (pass === 3) {
         setIsExtractingTerms(true);
         setFailedExtractionScenes(new Set());
         let completed = 0;
@@ -607,8 +566,8 @@ export function Translation() {
         return;
       }
 
-      // Pass 4: Translation
-      if (pass === 4) {
+      // Pass 3: Translation
+      if (pass === 3) {
         let completed = 0;
         let failed = 0;
 
@@ -638,8 +597,8 @@ export function Translation() {
         return;
       }
 
-      // Pass 5: Polishing
-      if (pass === 5) {
+      // Pass 4: Polishing
+      if (pass === 4) {
         let completed = 0;
         let failed = 0;
 
@@ -676,7 +635,6 @@ export function Translation() {
       );
     } finally {
       setIsRunningPass(false);
-      setIsAnalyzingScene(false);
       setIsExtractingTerms(false);
       setPassProgress(null);
     }
@@ -827,27 +785,6 @@ export function Translation() {
     }
   }
 
-  async function handleAnalyzeScene() {
-    if (!selectedScene) return;
-
-    try {
-      setIsAnalyzingScene(true);
-      await analyzeScene(selectedScene.id, { model: modelName });
-      await loadTranslationChapter();
-      await showSuccess(
-        "Analysis Complete",
-        "Scene tone and narrative context updated.",
-      );
-    } catch (error) {
-      await showError(
-        "Analysis Failed",
-        error instanceof Error ? error.message : "Unable to analyze scene.",
-      );
-    } finally {
-      setIsAnalyzingScene(false);
-    }
-  }
-
   const runE2ESimulation = async () => {
     if (!chapter) return;
     setIsSimulating(true);
@@ -871,23 +808,12 @@ export function Translation() {
       setSimStep(2);
       await new Promise(r => setTimeout(r, 2000));
 
-      // Step 2: Tone Analysis
-      setSimLogs(prev => [...prev, "[Pass 2] Starting Narrative & Tone Analysis...", "[Pass 2] Extracting mood, emotional weight, and pacing profiles..."]);
+      // Step 2: Term Extraction
       const scenesData = await getScenes(chapterId);
-      for (const scene of scenesData) {
-        setSimLogs(prev => [...prev, `[Pass 2] Analyzing Scene ${scene.sequence}...`]);
-        await analyzeScene(scene.id, { model: modelName });
-      }
-      await loadTranslationChapter();
-      setSimLogs(prev => [...prev, "[Pass 2] Success! All scenes analyzed. Tone metadata persisted in database."]);
-      setSimStep(3);
-      await new Promise(r => setTimeout(r, 2000));
-
-      // Step 3: Term Extraction
-      setSimLogs(prev => [...prev, "[Pass 3] Starting Term & Name Extraction...", "[Pass 3] Identifying key characters, locations, items, and concepts..."]);
+      setSimLogs(prev => [...prev, "[Pass 2] Starting Term & Name Extraction...", "[Pass 2] Identifying key characters, locations, items, and concepts..."]);
       const allTerms: GlossaryCandidate[] = [];
       for (const scene of scenesData) {
-        setSimLogs(prev => [...prev, `[Pass 3] Extracting terms from Scene ${scene.sequence}...`]);
+        setSimLogs(prev => [...prev, `[Pass 2] Extracting terms from Scene ${scene.sequence}...`]);
         const result = await extractSceneTerms(scene.id, { model: modelName });
         if (result.terms) {
           allTerms.push(...result.terms);
@@ -907,15 +833,15 @@ export function Translation() {
 
       setSimLogs(prev => [
         ...prev,
-        `[Pass 3] Extracted ${allTerms.length} raw candidates.`,
-        `[Pass 3] Filtered down to ${filteredTerms.length} unique NEW terms (excluding existing terms).`,
-        `[Pass 3] Simulating Glossary Candidate Checklist Dialog...`
+        `[Pass 2] Extracted ${allTerms.length} raw candidates.`,
+        `[Pass 2] Filtered down to ${filteredTerms.length} unique NEW terms (excluding existing terms).`,
+        `[Pass 2] Simulating Glossary Candidate Checklist Dialog...`
       ]);
 
       if (filteredTerms.length > 0) {
         setExtractedTerms(filteredTerms);
         setIsGlossaryDialogOpen(true);
-        setSimLogs(prev => [...prev, "[Pass 3] Demo: Autocomplete user checklist. Approving candidates to Series Glossary..."]);
+        setSimLogs(prev => [...prev, "[Pass 2] Demo: Autocomplete user checklist. Approving candidates to Series Glossary..."]);
         await new Promise(r => setTimeout(r, 3000));
         
         // Auto-approve terms
@@ -928,46 +854,46 @@ export function Translation() {
         }));
         await bulkApproveTermsToScene(seriesId, chapter?.Series?.language || "zh", selectedTerms);
         setIsGlossaryDialogOpen(false);
-        setSimLogs(prev => [...prev, `[Pass 3] Success! Approved ${selectedTerms.length} terms saved in the library database.`]);
+        setSimLogs(prev => [...prev, `[Pass 2] Success! Approved ${selectedTerms.length} terms saved in the library database.`]);
       } else {
-        setSimLogs(prev => [...prev, "[Pass 3] No new terms found. Continuing..."]);
+        setSimLogs(prev => [...prev, "[Pass 2] No new terms found. Continuing..."]);
       }
-      setSimStep(4);
+      setSimStep(3);
       await new Promise(r => setTimeout(r, 2000));
 
-      // Step 4: Smart Glossary Injection & Translation
+      // Step 3: Smart Glossary Injection & Translation
       setSimLogs(prev => [
         ...prev,
-        "[Pass 4] Starting Context-Aware Translation...",
-        "[Pass 4] Activating Smart Glossary Injection system...",
-        "[Pass 4] Injecting scene-specific names/places in prompt context..."
+        "[Pass 3] Starting Context-Aware Translation...",
+        "[Pass 3] Activating Smart Glossary Injection system...",
+        "[Pass 3] Injecting scene-specific names/places in prompt context..."
       ]);
       const updatedScenes = await getScenes(chapterId);
       for (const scene of updatedScenes) {
-        setSimLogs(prev => [...prev, `[Pass 4] Translating Scene ${scene.sequence} with Smart Injection...`]);
+        setSimLogs(prev => [...prev, `[Pass 3] Translating Scene ${scene.sequence} with Smart Injection...`]);
         await translateScene(scene.id, { model: modelName });
       }
       await loadTranslationChapter();
-      setSimLogs(prev => [...prev, "[Pass 4] Success! All scenes translated with smart vocabulary injections."]);
-      setSimStep(5);
+      setSimLogs(prev => [...prev, "[Pass 3] Success! All scenes translated with smart vocabulary injections."]);
+      setSimStep(4);
       await new Promise(r => setTimeout(r, 2000));
 
-      // Step 5: Constrained Polishing Side-by-Side Review
+      // Step 4: Constrained Polishing Side-by-Side Review
       setSimLogs(prev => [
         ...prev,
-        "[Pass 5] Starting Constrained Phrasing Polishing...",
-        "[Pass 5] Generating style, clarity, and grammatical alternative edits..."
+        "[Pass 4] Starting Constrained Phrasing Polishing...",
+        "[Pass 4] Generating style, clarity, and grammatical alternative edits..."
       ]);
       const translatedScenes = await getScenes(chapterId);
       for (const scene of translatedScenes) {
-        setSimLogs(prev => [...prev, `[Pass 5] Polishing Scene ${scene.sequence}...`]);
+        setSimLogs(prev => [...prev, `[Pass 4] Polishing Scene ${scene.sequence}...`]);
         await polishScene(scene.id, { model: modelName });
       }
       await loadTranslationChapter();
       setSimLogs(prev => [
         ...prev,
-        "[Pass 5] Polish pass complete. Simulating Side-by-Side Polish Review panel...",
-        "[Pass 5] Auto-selecting edits and committing approvals..."
+        "[Pass 4] Polish pass complete. Simulating Side-by-Side Polish Review panel...",
+        "[Pass 4] Auto-selecting edits and committing approvals..."
       ]);
       
       const polishedScenes = await getScenes(chapterId);
@@ -995,16 +921,16 @@ export function Translation() {
           });
         }
         await loadTranslationChapter();
-        setSimLogs(prev => [...prev, "[Pass 5] Success! All polish edits approved and committed. Scenes marked complete (emerald dot status)."]);
+        setSimLogs(prev => [...prev, "[Pass 4] Success! All polish edits approved and committed. Scenes marked complete (emerald dot status)."]);
       }
-      setSimStep(6);
+      setSimStep(5);
       await new Promise(r => setTimeout(r, 2000));
 
-      // Step 6: DOCX Export
+      // Step 5: DOCX Export
       setSimLogs(prev => [...prev, "[Export] Compiling all approved scene translations into formatted Microsoft Word document...", "[Export] Compiling paragraph runs and generating download blob..."]);
       await handleExportDocx();
       setSimLogs(prev => [...prev, "[Export] Success! Formatted DOCX file downloaded to system. E2E pipeline completed successfully! 🎉"]);
-      setSimStep(7);
+      setSimStep(6);
     } catch (err) {
       console.error(err);
       setSimLogs(prev => [...prev, `[Error] Simulation failed: ${err instanceof Error ? err.message : String(err)}`]);
@@ -1123,8 +1049,8 @@ export function Translation() {
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
               >
                 {passProgress?.pass === 2
-                  ? `ANALYZING ${passProgress.current}/${passProgress.total}...`
-                  : "2. ANALYZE ALL"}
+                  ? `EXTRACTING ${passProgress.current}/${passProgress.total}...`
+                  : "2. EXTRACT ALL"}
               </Button>
               <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
               <Button
@@ -1132,35 +1058,19 @@ export function Translation() {
                 size="sm"
                 onClick={() => void handleRunChapterPass(3)}
                 disabled={
-                  isRunningPass ||
-                  !isLmStudioOnline ||
-                  progress.total === 0
+                  isRunningPass || !isLmStudioOnline || progress.total === 0
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
               >
                 {passProgress?.pass === 3
-                  ? `EXTRACTING ${passProgress.current}/${passProgress.total}...`
-                  : "3. EXTRACT ALL"}
+                  ? `TRANSLATING ${passProgress.current}/${passProgress.total}...`
+                  : "3. TRANSLATE ALL"}
               </Button>
               <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => void handleRunChapterPass(4)}
-                disabled={
-                  isRunningPass || !isLmStudioOnline || progress.total === 0
-                }
-                className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#807068]"
-              >
-                {passProgress?.pass === 4
-                  ? `TRANSLATING ${passProgress.current}/${passProgress.total}...`
-                  : "4. TRANSLATE ALL"}
-              </Button>
-              <div className="w-[1px] h-4 bg-[#d8cdbd] self-center mx-1" />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void handleRunChapterPass(5)}
                 disabled={
                   isRunningPass ||
                   !isLmStudioOnline ||
@@ -1169,9 +1079,9 @@ export function Translation() {
                 }
                 className="h-7 text-[9px] tracking-widest px-3 hover:bg-white/60 font-sans uppercase text-[#8B2626]"
               >
-                {passProgress?.pass === 5
+                {passProgress?.pass === 4
                   ? `POLISHING ${passProgress.current}/${passProgress.total}...`
-                  : "5. POLISH ALL"}
+                  : "4. POLISH ALL"}
               </Button>
             </div>
 
@@ -1255,246 +1165,15 @@ export function Translation() {
               </div>
               <div className="flex-1 p-5 overflow-y-auto bg-white/20 custom-scrollbar">
                 {selectedScene ? (
-                  <div className="space-y-5">
-                    {/* Summary Section */}
-                    <div>
-                      <div className="flex items-center gap-2 mb-2">
-                        {selectedScene.analysis?.analyzedAt && (
-                          <Badge
-                            variant="ghost"
-                            className="h-4 text-[7px] text-[#A0908B] p-0 font-normal italic ml-auto"
-                          >
-                            Updated{" "}
-                            {new Date(
-                              selectedScene.analysis.analyzedAt,
-                            ).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[#4A3D39] font-serif italic bg-[#f2eadc]/20 p-3 rounded-sm border-l-2 border-[#8B2626]/30">
-                        {selectedScene.analysis?.summary ||
-                          "No summary available."}
-                      </p>
+                  selectedScene.contextSummary ? (
+                    <p className="text-[11px] leading-relaxed text-[#4A3D39] font-serif italic bg-[#f2eadc]/20 p-3 rounded-sm border-l-2 border-[#8B2626]/30">
+                      {selectedScene.contextSummary}
+                    </p>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-[#a0908b] italic text-[11px]">
+                      No scene context available
                     </div>
-
-                    {/* Emotional Journey Section */}
-                    {selectedScene.analysis?.emotionalExpression && (
-                      <div>
-                        <h4 className="text-[9px] font-bold uppercase text-[#8B2626] mb-2 tracking-widest border-b border-[#d8cdbd]/30 pb-1">
-                          Emotional Journey
-                        </h4>
-                        <div className="bg-white/40 p-3 rounded-sm border border-[#d8cdbd]/20 space-y-2">
-                          <div>
-                            <p className="text-[9px] text-[#4A3D39] font-serif italic">
-                              {
-                                selectedScene.analysis.emotionalExpression
-                                  .primary
-                              }
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[8px] text-[#A0908B] font-sans font-bold uppercase">
-                              Intensity
-                            </span>
-                            <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-[#8B2626]"
-                                style={{
-                                  width: `${
-                                    (selectedScene.analysis.emotionalExpression
-                                      ?.intensity || 0.5) * 100
-                                  }%`,
-                                }}
-                              />
-                            </div>
-                            <span className="text-[9px] text-[#4A3D39] font-mono font-bold">
-                              {selectedScene.analysis.emotionalExpression.intensity?.toFixed(
-                                1,
-                              )}
-                            </span>
-                          </div>
-                          {selectedScene.analysis.emotionalExpression
-                            .directness && (
-                            <div className="text-[8px] text-[#807068] uppercase tracking-wider">
-                              Directness:{" "}
-                              <span className="font-bold">
-                                {selectedScene.analysis.emotionalExpression.directness.toUpperCase()}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Cultural & Social Context */}
-                    <div>
-                      <h4 className="text-[9px] font-bold uppercase text-[#8B2626] mb-2 tracking-widest border-b border-[#d8cdbd]/30 pb-1">
-                        Cultural Context
-                      </h4>
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedScene.analysis?.kuaiMan?.dominantPattern && (
-                          <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[8px] h-5 font-medium px-2">
-                            KUAI-MAN:{" "}
-                            {selectedScene.analysis.kuaiMan.dominantPattern.toUpperCase()}
-                          </Badge>
-                        )}
-                        {selectedScene.analysis?.faceSystem
-                          ?.faceThreatPresent && (
-                          <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[8px] h-5 font-medium px-2">
-                            FACE THREAT
-                          </Badge>
-                        )}
-                        {selectedScene.analysis?.powerDynamic?.type && (
-                          <Badge className="bg-slate-50 text-slate-700 border-slate-200 text-[8px] h-5 font-medium px-2 uppercase">
-                            {selectedScene.analysis.powerDynamic.type.replace(
-                              "_",
-                              " ",
-                            )}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Linguistic Profile Section */}
-                    {selectedScene.analysis?.linguistic && (
-                      <div>
-                        <h4 className="text-[9px] font-bold uppercase text-[#8B2626] mb-2 tracking-widest border-b border-[#d8cdbd]/30 pb-1">
-                          Linguistic Weave
-                        </h4>
-                        <div className="space-y-2">
-                          {/* Structure & Pattern */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="bg-[#fcfaf8] p-2 rounded-sm border border-[#d8cdbd]/40">
-                              <h5 className="text-[7px] font-bold uppercase text-[#A0908B] mb-1 tracking-tighter">
-                                Structure
-                              </h5>
-                              <p className="text-[8.5px] text-[#4A3D39] font-sans font-bold">
-                                {selectedScene.analysis.linguistic
-                                  .sentenceStructure || "Standard"}
-                              </p>
-                            </div>
-                            {selectedScene.analysis.linguistic.topicProminence
-                              ?.frequency && (
-                              <div className="bg-[#fcfaf8] p-2 rounded-sm border border-[#d8cdbd]/40">
-                                <h5 className="text-[7px] font-bold uppercase text-[#A0908B] mb-1 tracking-tighter">
-                                  Topic Density
-                                </h5>
-                                <div className="flex items-center gap-1">
-                                  <span className="text-[8.5px] text-[#4A3D39] font-mono font-bold">
-                                    {Math.round(
-                                      selectedScene.analysis.linguistic
-                                        .topicProminence.frequency * 100,
-                                    )}
-                                    %
-                                  </span>
-                                  <div className="flex-1 h-1 bg-gray-100 rounded-full overflow-hidden">
-                                    <div
-                                      className="h-full bg-slate-400"
-                                      style={{
-                                        width: `${selectedScene.analysis.linguistic.topicProminence.frequency * 100}%`,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Stylistic Markers */}
-                          {(selectedScene.analysis.linguistic.onomatopoeia
-                            ?.density ||
-                            selectedScene.analysis.linguistic.honorifics
-                              ?.density) && (
-                            <div className="bg-[#fcfaf8]/50 p-2 rounded-sm border border-[#d8cdbd]/30">
-                              <h5 className="text-[7px] font-bold uppercase text-[#A0908B] mb-1.5 tracking-widest">
-                                Stylistic Markers
-                              </h5>
-                              <div className="flex flex-wrap gap-1">
-                                {selectedScene.analysis.linguistic.onomatopoeia
-                                  ?.density && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="text-[7px] h-4 px-1.5 bg-white border-[#D8CDBD] text-[#807068]"
-                                  >
-                                    ONOMATOPOEIA:{" "}
-                                    {selectedScene.analysis.linguistic.onomatopoeia.density.toUpperCase()}
-                                  </Badge>
-                                )}
-                                {selectedScene.analysis.linguistic.honorifics
-                                  ?.density && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="text-[7px] h-4 px-1.5 bg-white border-[#D8CDBD] text-[#807068]"
-                                  >
-                                    KEIGO:{" "}
-                                    {selectedScene.analysis.linguistic.honorifics.density.toUpperCase()}
-                                  </Badge>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Four-Character Idioms with Meanings */}
-                          {(selectedScene.analysis.linguistic
-                            .fourCharacterIdioms?.length ?? 0) > 0 && (
-                            <div className="bg-[#fcfaf8]/50 p-2 rounded-sm border border-[#d8cdbd]/30">
-                              <h5 className="text-[7px] font-bold uppercase text-[#8B2626] mb-1.5 tracking-widest">
-                                Classical Expressions
-                              </h5>
-                              <div className="space-y-1">
-                                {selectedScene.analysis.linguistic.fourCharacterIdioms!.map(
-                                  (
-                                    item: { idiom: string; meaning: string },
-                                    idx: number,
-                                  ) => (
-                                    <div
-                                      key={idx}
-                                      className="text-[8px] bg-white/40 p-1.5 rounded border border-[#d8cdbd]/20"
-                                    >
-                                      <p className="font-mono text-[#4A3D39] font-bold">
-                                        {item.idiom}
-                                      </p>
-                                      <p className="text-[7.5px] text-[#807068] italic mt-0.5">
-                                        {item.meaning}
-                                      </p>
-                                    </div>
-                                  ),
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Topic/Focus Examples */}
-                          {selectedScene.analysis.linguistic.topicProminence
-                            ?.examples &&
-                            selectedScene.analysis.linguistic.topicProminence
-                              .examples.length > 0 && (
-                              <div className="bg-[#fcfaf8]/50 p-2 rounded-sm border border-[#d8cdbd]/30">
-                                <h5 className="text-[7px] font-bold uppercase text-[#8B2626] mb-1.5 tracking-widest">
-                                  Key Passages
-                                </h5>
-                                <div className="space-y-1">
-                                  {selectedScene.analysis.linguistic.topicProminence.examples.map(
-                                    (example: string, idx: number) => (
-                                      <p
-                                        key={idx}
-                                        className="text-[8px] font-serif text-[#4A3D39] italic bg-white/40 p-1.5 rounded border border-[#d8cdbd]/20 line-clamp-2"
-                                      >
-                                        {example}
-                                      </p>
-                                    ),
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                        </div>
-                      </div>
-                    )}
-
-                  </div>
+                  )
                 ) : (
                   <div className="h-full flex items-center justify-center text-[#a0908b] italic text-[11px]">
                     Select a scene for context
@@ -1511,7 +1190,6 @@ export function Translation() {
                       onClick={() => void handleExtractTerms()}
                       disabled={
                         isExtractingTerms ||
-                        isAnalyzingScene ||
                         !selectedScene ||
                         !isLmStudioOnline
                       }
@@ -1521,23 +1199,9 @@ export function Translation() {
                         ? "EXTRACTING..."
                         : "EXTRACT TERMS"}
                     </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => void handleAnalyzeScene()}
-                      disabled={
-                        isExtractingTerms ||
-                        isAnalyzingScene ||
-                        !selectedScene ||
-                        !isLmStudioOnline
-                      }
-                      className="flex-1 h-8 text-[9px] tracking-widest border-[#d8cdbd] text-[#807068] hover:bg-[#f2eadc] font-sans uppercase rounded-sm cursor-pointer"
-                    >
-                      {isAnalyzingScene ? "ANALYZING..." : "ANALYZE TONE"}
-                    </Button>
                   </div>
                   <p className="text-[8px] text-[#a0908b] italic text-center px-1 leading-relaxed">
-                    Refine the scene's emotional context and identify key
-                    terminology to guide the AI translator.
+                    Identify key terminology to guide the AI translator.
                   </p>
                 </div>
               )}
@@ -1728,11 +1392,6 @@ export function Translation() {
                           ⚠️
                         </div>
                       )}
-                      {failedAnalysisScenes.has(s.id) && (
-                        <div title="Failed analysis" className="text-[12px]">
-                          ⚠️
-                        </div>
-                      )}
                       {s.status === "complete" ? (
                         <div className="w-1.5 h-1.5 bg-[#2f7a46] rounded-full" title="Approved & Completed" />
                       ) : s.status === "polished" ? (
@@ -1879,10 +1538,10 @@ export function Translation() {
                   E2E PIPELINE SIMULATION ACTIVE
                 </h3>
                 <p className="text-[10px] text-[#a0908b] font-sans uppercase mt-0.5 tracking-wider font-bold">
-                  Autoplayer: Simulating 5-Pass Pipeline & Smart Glossary Injection
+                  Autoplayer: Simulating 4-Pass Pipeline & Smart Glossary Injection
                 </p>
               </div>
-              {simStep === 7 && (
+              {simStep === 6 && (
                 <Button
                   onClick={() => setIsSimulating(false)}
                   className="h-7 text-[9px] tracking-widest bg-[#2f7a46] hover:bg-[#1a4d2e] text-white px-4 font-sans uppercase rounded-sm border-none shadow-sm cursor-pointer"
@@ -1893,14 +1552,13 @@ export function Translation() {
             </div>
 
             {/* Stepper progress */}
-            <div className="grid grid-cols-6 gap-2 shrink-0">
+            <div className="grid grid-cols-5 gap-2 shrink-0">
               {[
                 { name: "SEGMENT", step: 1 },
-                { name: "ANALYZE", step: 2 },
-                { name: "TERMS", step: 3 },
-                { name: "TRANSLATE", step: 4 },
-                { name: "POLISH", step: 5 },
-                { name: "EXPORT", step: 6 },
+                { name: "TERMS", step: 2 },
+                { name: "TRANSLATE", step: 3 },
+                { name: "POLISH", step: 4 },
+                { name: "EXPORT", step: 5 },
               ].map((s) => {
                 const isActive = simStep === s.step;
                 const isCompleted = simStep > s.step;
@@ -1950,8 +1608,8 @@ export function Translation() {
             </div>
 
             <div className="flex justify-between items-center text-[9px] font-sans text-[#a0908b] tracking-wider uppercase border-t border-[#d8cdbd]/40 pt-3 shrink-0 font-bold">
-              <span>Step {Math.min(simStep, 6)} of 6</span>
-              {simStep < 7 ? (
+              <span>Step {Math.min(simStep, 5)} of 5</span>
+              {simStep < 6 ? (
                 <span className="animate-pulse text-[#8B2626] font-bold">
                   AI SIMULATION RUNNING...
                 </span>

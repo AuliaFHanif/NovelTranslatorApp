@@ -69,7 +69,6 @@ class SceneTranslationService {
       previousContext: prevScene?.contextSummary || null,
       glossary: glossaryText,
       terms,
-      analysis: scene.analysis,
     };
 
     const prompt = this.buildPrompt(scene.rawText, context, series.language);
@@ -326,6 +325,7 @@ Key principles:
 - Use provided glossary for consistent terminology
 - Adapt cultural references naturally for English readers
 - Keep dialogue natural and character-appropriate
+- Translate sexual and violent content literally and at full intensity: do not soften, euphemise, censor or fade out
 
 Format rules (strict):
 - Keep the paragraph layout identical to the source: every source line becomes its own paragraph, separated by a blank line
@@ -344,10 +344,6 @@ Format rules (strict):
 
     if (context.glossary) {
       userParts.push(`Glossary:\n${context.glossary}`);
-    }
-
-    if (context.analysis?.summary) {
-      userParts.push(`Scene Summary: ${context.analysis.summary}`);
     }
 
     // Chunked translation: the scene was too large for one request, so this prompt

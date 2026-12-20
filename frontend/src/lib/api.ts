@@ -517,19 +517,6 @@ export async function extractSceneTerms(
   );
 }
 
-export async function analyzeScene(
-  sceneId: number,
-  options?: { model?: string },
-): Promise<{ success: boolean; data: unknown }> {
-  return await requestJson<{ success: boolean; data: unknown }>(
-    `/scenes/${sceneId}/analyze`,
-    {
-      method: "POST",
-      body: JSON.stringify(options || {}),
-    },
-  );
-}
-
 export async function bulkApproveTermsToScene(
   seriesId: number,
   language: string,

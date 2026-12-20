@@ -9,7 +9,6 @@ const config = {
   temperature: {
     segmentation: 0.2, // Low temp for deterministic splits
     translation: 0.3, // Low temp for faithful translation
-    analysis: 0.5, // Medium for creative analysis
     polish: 0.4, // Moderate temp for constrained polish
   },
 

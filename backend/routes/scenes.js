@@ -433,19 +433,6 @@ router.post("/:id/extract-terms", async (req, res) => {
   }
 });
 
-// POST /api/scenes/:id/analyze - Narrative analysis
-router.post("/:id/analyze", async (req, res) => {
-  try {
-    const result = await sceneLexicographer.analyzeSceneNarrative(
-      req.params.id,
-      req.body,
-    );
-    res.json({ success: true, data: result });
-  } catch (error) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
 // POST /api/scenes/bulk-approve-terms - Create/update glossary terms
 router.post("/bulk-approve-terms", async (req, res) => {
   try {

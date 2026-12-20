@@ -35,11 +35,7 @@ class SceneCreationService {
           tokenCount: sceneData.estimatedTokens,
           charCount: sceneData.charCount,
           wordCount: sceneData.wordCount,
-          status: 'segmented',
-          analysis: {
-            summary: sceneData.summary,
-            detectedAt: new Date().toISOString()
-          }
+          status: 'segmented'
         }, { transaction: t });
         
         created.push(scene);
@@ -83,7 +79,6 @@ class SceneCreationService {
         translatedText: null,
         finalText: null,
         polishEdits: [],
-        analysis: null
       });
       
       return { scene, split: false };
