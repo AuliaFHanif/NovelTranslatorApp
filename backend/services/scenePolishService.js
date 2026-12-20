@@ -3,6 +3,7 @@ const llmClient = require("./llmClient");
 const { resolveModel } = require("./resolveModel");
 const sceneSmartInjection = require("./sceneSmartInjection");
 const config = require("../config/inference");
+const HOUSE_STYLE = require("../config/houseStyle");
 
 const POLISH_RETRY_ATTEMPTS = 3;
 const POLISH_RETRY_BASE_DELAY = 800;
@@ -163,7 +164,8 @@ class ScenePolishService {
         content:
           "You are a literary editor. Perform a constrained polish pass only. " +
           "Keep meaning, chronology, character intent, and factual details unchanged. " +
-          "Do not rewrite from scratch. Return JSON with finalText and edits.",
+          "Do not rewrite from scratch. Return JSON with finalText and edits.\n\n" +
+          HOUSE_STYLE,
       },
       {
         role: "user",

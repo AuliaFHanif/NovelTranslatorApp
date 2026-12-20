@@ -4,6 +4,7 @@ const llmClient = require("./llmClient");
 const { resolveModel } = require("./resolveModel");
 const sceneSmartInjection = require("./sceneSmartInjection");
 const config = require("../config/inference");
+const HOUSE_STYLE = require("../config/houseStyle");
 
 const TRANSLATION_RETRY_ATTEMPTS = 3;
 const TRANSLATION_RETRY_BASE_DELAY = 750;
@@ -330,7 +331,9 @@ Key principles:
 Format rules (strict):
 - Keep the paragraph layout identical to the source: every source line becomes its own paragraph, separated by a blank line
 - Do not merge lines, do not split a line into extra paragraphs, do not add or drop paragraphs, do not reorder content
-- Output only the translation: no headings, labels, commentary or notes`;
+- Output only the translation: no headings, labels, commentary or notes
+
+${HOUSE_STYLE}`;
 
     const userParts = [
       `Series: ${context.seriesTitle}`,
