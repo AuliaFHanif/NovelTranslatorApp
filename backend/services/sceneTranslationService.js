@@ -325,7 +325,12 @@ Key principles:
 - Maintain scene pacing and tension
 - Use provided glossary for consistent terminology
 - Adapt cultural references naturally for English readers
-- Keep dialogue natural and character-appropriate`;
+- Keep dialogue natural and character-appropriate
+
+Format rules (strict):
+- Keep the paragraph layout identical to the source: every source line becomes its own paragraph, separated by a blank line
+- Do not merge lines, do not split a line into extra paragraphs, do not add or drop paragraphs, do not reorder content
+- Output only the translation: no headings, labels, commentary or notes`;
 
     const userParts = [
       `Series: ${context.seriesTitle}`,
@@ -424,9 +429,44 @@ Key principles:
   }
 
   _splitOversizedParagraph(paragraph, maxChars) {
+    // Preserve the source's line structure: pack WHOLE LINES into pieces first and
+    // keep the newlines between them, so the paragraph layout survives chunking.
+    // Only a single line that is itself larger than the budget falls back to
+    // sentence packing (see _packSentences).
+    const lines = paragraph
+      .split(/\n/)
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim());
+
+    const out = [];
+    let current = "";
+
+    for (const line of lines) {
+      if (line.length > maxChars) {
+        if (current) {
+          out.push(current);
+          current = "";
+        }
+        out.push(...this._packSentences(line, maxChars));
+        continue;
+      }
+
+      if (current && current.length + line.length + 1 > maxChars) {
+        out.push(current);
+        current = line;
+      } else {
+        current = current ? `${current}\n${line}` : line;
+      }
+    }
+
+    if (current) out.push(current);
+    return out;
+  }
+
+  _packSentences(text, maxChars) {
     // Sentence-aware greedy packing; falls back to fixed windows if a single
-    // sentence is still larger than the budget (huge run-on paragraphs).
-    const sentences = paragraph
+    // sentence is still larger than the budget (huge run-on lines).
+    const sentences = text
       .split(/(?<=[。！？…”」』!?.])\s*/)
       .filter((s) => s && s.length);
 
