@@ -67,7 +67,7 @@ class SceneTranslationService {
       chapterTitle: chapter.title,
       sceneSequence: scene.sequence,
       sceneType: scene.sceneType,
-      previousContext: prevScene?.contextSummary || null,
+      previousContext: this._previousSceneContext(prevScene),
       glossary: glossaryText,
       terms,
     };
@@ -533,6 +533,27 @@ ${HOUSE_STYLE}`;
         ? previous.slice(-CHUNK_CONTEXT_TAIL_CHARS)
         : null,
     };
+  }
+
+  /**
+   * Context handed to the NEXT scene. Always derived from the previous scene's
+   * current translation rather than from the stored `contextSummary` column:
+   * that column was written by an older algorithm (a 250-char cut of the scene's
+   * OPENING) and, after one prompt-echo failure, by a polluted translation. A
+   * stale row handed the next prompt a fragment like `"Ahh.` — a dangling quote,
+   * which is what made the model echo the prompt instead of translating.
+   */
+  _previousSceneContext(prevScene) {
+    if (!prevScene) return null;
+
+    const text = (prevScene.translatedText || "").trim();
+    if (text) {
+      return this.generateContextSummary(text) || null;
+    }
+
+    // Nothing translated yet: fall back to whatever was stored.
+    const stored = (prevScene.contextSummary || "").trim();
+    return stored || null;
   }
 
   /**
