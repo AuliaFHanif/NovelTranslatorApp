@@ -140,9 +140,11 @@ class SceneSmartInjectionService {
       if (!source || !term.termEn) continue;
 
       const type = term.type ? `[${term.type.toUpperCase()}]` : "";
-      const freq = term.frequency ? ` (freq:${term.frequency})` : "";
       const def = term.definition ? ` - ${term.definition}` : "";
-      const line = `- ${type} ${source} -> ${term.termEn}${freq}${def}`.trim();
+      // No frequency annotation: it is an internal ranking signal (used above when
+      // sorting), and models copy "(freq:N)" straight into the prose — it leaked
+      // into every scene translated with it.
+      const line = `- ${type} ${source} -> ${term.termEn}${def}`.trim();
 
       lines.push(line);
     }

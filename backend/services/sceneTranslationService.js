@@ -242,6 +242,26 @@ class SceneTranslationService {
       return { passed: false, reason: "malformed_output" };
     }
 
+    // Prompt echo: a confused model sometimes returns the PROMPT instead of a
+    // translation (its own Series/Chapter/Scene header, the glossary block, the
+    // "Translate this scene:" instruction). Observed for real: one scene's stored
+    // translation began "Series: Renque ... Glossary: - [CHARACTER] ..." and the
+    // length/glossary gates all passed it, because an echo is long and contains
+    // every glossary term. These markers never occur in a genuine translation.
+    const echoPatterns = [
+      /^\s*Series:\s/m,
+      /^\s*Glossary:\s*$/m,
+      /^\s*-\s\[[A-Z][A-Z _-]*\]\s/m,
+      /Translate this scene:/i,
+      /Previous Scene Summary:/i,
+      /Previous Scene \(its closing lines/i,
+    ];
+    const echoInOutput = echoPatterns.some((pattern) => pattern.test(translatedText));
+    const echoInSource = echoPatterns.some((pattern) => pattern.test(sourceText));
+    if (echoInOutput && !echoInSource) {
+      return { passed: false, reason: "prompt_echo" };
+    }
+
     const coverage = this._calculateGlossaryCoverage(
       sourceText,
       translatedText,
@@ -342,7 +362,9 @@ ${HOUSE_STYLE}`;
     ];
 
     if (context.previousContext) {
-      userParts.push(`Previous Scene Summary: ${context.previousContext}`);
+      userParts.push(
+        `Previous Scene (its closing lines, for continuity only — do not retranslate, repeat or continue them):\n${context.previousContext}`,
+      );
     }
 
     if (context.glossary) {
@@ -513,10 +535,63 @@ ${HOUSE_STYLE}`;
     };
   }
 
-  async generateContextSummary(text) {
-    // Simple summary extraction: first couple of sentences
-    const sentences = text.split(/[.!?]/).slice(0, 2).join(". ");
-    return sentences.substring(0, 250) + (sentences.length > 250 ? "..." : "");
+  /**
+   * Digest of a finished scene, carried into the NEXT scene's prompt as context
+   * and shown in the Scene Context panel.
+   *
+   * It is taken from the ENDING of the text: the seam is what the next scene has
+   * to continue from. The previous version kept the first two sentences (the
+   * OPENING of the scene) cut at 250 chars, so it described how the scene began
+   * and dropped everything that had just happened.
+   *
+   * Deterministic on purpose — no extra LLM call per scene (the analyze pass was
+   * removed precisely because a per-scene summary was not worth its cost).
+   */
+  generateContextSummary(text) {
+    const paragraphs = (text || "")
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (paragraphs.length === 0) return "";
+
+    const MAX = 600;
+    // Whole trailing paragraphs only. The old code cut the OPENING at 250 chars,
+    // which is how the next prompt ended up carrying fragments like `"Ahh.` with a
+    // dangling quote — the suspected trigger for a model to echo the prompt.
+    const taken = [];
+    let total = 0;
+    for (let i = paragraphs.length - 1; i >= 0; i--) {
+      const p = paragraphs[i];
+      if (taken.length && total + p.length + 2 > MAX) break;
+      taken.unshift(p);
+      total += p.length + 2;
+    }
+
+    let summary = taken.join("\n\n");
+
+    if (summary.length > MAX) {
+      // A single paragraph longer than the budget: keep whole sentences.
+      const sentences = summary.match(/[^.!?…]+[.!?…]+["'”’]?|[^.!?…]+$/g) || [summary];
+      let acc = "";
+      for (const sentence of sentences) {
+        if (acc && acc.length + sentence.length > MAX) break;
+        acc += sentence;
+      }
+      summary = acc.trim() || summary.slice(0, MAX);
+
+      // Never hand the next prompt an unbalanced quotation.
+      const quotes = (summary.match(/["“”]/g) || []).length;
+      if (quotes % 2 === 1) {
+        const lastQuote = Math.max(
+          summary.lastIndexOf('"'),
+          summary.lastIndexOf("“"),
+          summary.lastIndexOf("”"),
+        );
+        if (lastQuote > 0) summary = summary.slice(0, lastQuote).trim();
+      }
+    }
+
+    return summary;
   }
 
   stripThinking(text) {

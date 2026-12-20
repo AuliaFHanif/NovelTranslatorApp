@@ -64,10 +64,6 @@ module.exports = (sequelize, DataTypes) => {
     title: DataTypes.STRING(255),
     rawText: DataTypes.TEXT,
     finalText: DataTypes.TEXT,
-    status: {
-      type: DataTypes.ENUM('pending', 'processing', 'ready', 'complete'),
-      defaultValue: 'pending'
-    },
     strategyProfile: DataTypes.JSONB
   }, {
     sequelize,
