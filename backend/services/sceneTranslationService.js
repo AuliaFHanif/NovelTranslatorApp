@@ -153,7 +153,10 @@ class SceneTranslationService {
           max_tokens: options.max_tokens || MAX_OUTPUT_TOKENS,
         });
 
-        const cleaned = this.stripThinking(content);
+        const cleaned = this.stripPromptEcho(
+          this.stripThinking(content),
+          sourceText,
+        );
         const quality = this._assessTranslationQuality(
           sourceText,
           cleaned,
@@ -613,6 +616,47 @@ ${HOUSE_STYLE}`;
     }
 
     return summary;
+  }
+
+  /**
+   * Some generations come back with the PROMPT echoed first and the real
+   * translation after it. Observed on Hy-MT3-30B-A3B (~2 runs in 3 on a short
+   * scene): the output began "Series: Renque … Glossary: - [CHARACTER] …" and then
+   * carried the complete, correct translation of the scene. The echo announces
+   * itself with the prompt's own scaffolding, and in every observed case the
+   * translation followed the final "Translate this scene:" marker — so cut that
+   * prefix and keep the work instead of discarding a ~200 s generation.
+   *
+   * Returns the text unchanged when there is nothing to strip (or when the marker
+   * legitimately occurs in the source); the quality gate still rejects an echo
+   * that cannot be repaired this way.
+   */
+  stripPromptEcho(text, sourceText = "") {
+    if (!text) return text;
+
+    const markers = [
+      /^\s*Series:\s/m,
+      /^\s*Glossary:\s*$/m,
+      /^\s*-\s\[[A-Z][A-Z _-]*\]\s/m,
+      /Translate this scene:/i,
+      /Previous Scene/i,
+    ];
+    const echoed = markers.some(
+      (pattern) => pattern.test(text) && !pattern.test(sourceText),
+    );
+    if (!echoed) return text;
+
+    const MARKER = "translate this scene:";
+    const idx = text.toLowerCase().lastIndexOf(MARKER);
+    if (idx !== -1) {
+      const tail = text.slice(idx + MARKER.length).trim();
+      const tailIsClean = !markers.some(
+        (pattern) => pattern.test(tail) && !pattern.test(sourceText),
+      );
+      if (tail.length > 200 && tailIsClean) return tail;
+    }
+
+    return text; // unrepairable — the gate rejects it as prompt_echo
   }
 
   stripThinking(text) {
