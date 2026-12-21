@@ -128,19 +128,18 @@ router.get("/:id", async (req, res) => {
 
 /**
  * PATCH /api/chapters/:id
- * Update chapter finalText or other fields
+ * Update the chapter's title
  */
 router.patch("/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    const { finalText, title } = req.body;
+    const { title } = req.body;
 
     const chapter = await Chapter.findByPk(id);
     if (!chapter) {
       return res.status(404).json({ error: `Chapter ${id} not found` });
     }
 
-    if (finalText !== undefined) chapter.finalText = finalText;
     if (title !== undefined) chapter.title = title;
 
     await chapter.save();

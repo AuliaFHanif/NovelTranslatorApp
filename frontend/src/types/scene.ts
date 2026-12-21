@@ -27,7 +27,6 @@ export interface Chapter {
   number: number;
   title?: string;
   rawText: string;
-  finalText?: string;
   status: string;
   Scenes?: Scene[];
   Series?: {

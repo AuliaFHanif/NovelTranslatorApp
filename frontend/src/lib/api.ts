@@ -21,7 +21,6 @@ export interface Chapter {
   number: number;
   title: string;
   rawText: string;
-  finalText: string | null;
   createdAt: string;
   updatedAt: string;
 }
