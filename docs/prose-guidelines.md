@@ -292,9 +292,23 @@ and on the polish output (`finalText`), and was applied to the existing rows.
 Alignment is approximate by nature — English does not fall on Chinese line boundaries — so a
 paragraph can carry the tail of one source line and the head of the next. Verified live: a fresh
 translation of scene 39 that came back as one 2,198-character block was stored as 6 paragraphs.
-Every scene is still short of its source line count, so the next improvement is prompting the
-model with numbered lines and an explicit one-paragraph-per-number instruction, with this pass as
-the safety net.
+
+**Then the prompt itself was fixed (same day).** Three prompt presentations were compared on scenes
+39, 40 and 43 (8, 8 and 4 source lines), 2 reps each at the app's temperature, scoring the RAW model
+output before the deterministic pass:
+
+| variant | raw structure correct | artifacts | glossary | chars |
+|---|---|---|---|---|
+| V0 — raw block (as it was) | **3 / 6** | none | 0.714 | 1,760 |
+| V1 — numbered lines `[1] …` | 6 / 6 | **numbers copied into the prose 4 / 6** | 0.714 | 1,780 |
+| **V2 — one source line per paragraph** | **6 / 6** | none | 0.714 | 1,765 |
+
+V0 failed exactly where the audit caught it (scene 39 rep 2: 1 paragraph for 8 lines; scene 43 both
+reps: 2 for 4). **V2 shipped**: `buildPrompt` now separates the source lines with blank lines and
+says "Each of its lines is one paragraph: produce exactly one paragraph per line, in the same order,
+separated by a blank line." The numbered variant was rejected only because of the leaked numbers —
+it was otherwise as accurate. The deterministic pass stays in place as the safety net for the runs
+where the model still ignores the instruction.
 
 ---
 

@@ -393,7 +393,20 @@ ${HOUSE_STYLE}`;
       );
     }
 
-    userParts.push(`Translate this scene:\n\n${rawText}`);
+    // Present the source one line per paragraph. Measured (3 scenes x 2 reps, the
+    // app's temperature): the raw block got the paragraph grid right 3 of 6 times,
+    // this presentation 6 of 6, with identical glossary/length and no artifacts.
+    // The numbered variant ("[1] line") also scored 6/6 but the model copied the
+    // numbers into the prose 4 times out of 6, so it is not used.
+    const sourceLines = (rawText || "")
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const presentedSource = sourceLines.length ? sourceLines.join("\n\n") : rawText;
+    userParts.push(
+      "Translate the scene below. Each of its lines is one paragraph: produce exactly one paragraph " +
+        `per line, in the same order, separated by a blank line.\n\n${presentedSource}`,
+    );
 
     const messages = [
       { role: "system", content: systemPrompt },
