@@ -121,11 +121,24 @@ class SceneTranslationService {
     // Generate context summary for NEXT scene
     const summary = await this.generateContextSummary(stitched);
 
+    // A previous polish belongs to the previous translation: re-translating
+    // invalidates it. Leaving it behind showed a finalText (and an edit list of
+    // "original -> replacement" pairs) that no longer matched the translation.
+    const hadPolish = Boolean(scene.finalText || (scene.polishEdits || []).length);
+
     await scene.update({
       translatedText: stitched,
       status: "translated",
       contextSummary: summary,
+      finalText: null,
+      polishEdits: [],
     });
+
+    if (hadPolish) {
+      console.log(
+        `[Translation] Scene ${sceneId}: re-translated — cleared the stale polish output`,
+      );
+    }
 
     return { scene, translation: stitched };
   }

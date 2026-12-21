@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const sceneCreation = require("../services/sceneCreation");
 const sceneTranslation = require("../services/sceneTranslationService");
+const paragraphStructure = require("../services/paragraphStructure");
 const scenePolish = require("../services/scenePolishService");
 const sceneLexicographer = require("../services/sceneLexicographerService");
 const { Scene, Chapter, GlossaryTerm } = require("../models");
@@ -330,7 +331,13 @@ router.post("/:id/translate/stream", async (req, res) => {
         res.write(`data: ${JSON.stringify({ content: tempBuffer })}\n\n`);
       }
 
-      const cleanedChunk = sceneTranslation.stripThinking(chunkText);
+      const cleanedChunk = paragraphStructure.restore(
+        chunks[chunkIndex],
+        sceneTranslation.stripPromptEcho(
+          sceneTranslation.stripThinking(chunkText),
+          chunks[chunkIndex],
+        ),
+      );
 
       // Never carry on with a chunk that produced nothing: the stitched scene would
       // be missing a section while still being marked translated.
@@ -385,10 +392,37 @@ router.post("/:id/translate/stream", async (req, res) => {
 
     const summary = await sceneTranslation.generateContextSummary(cleaned);
 
+    // Same quality gate as the non-streaming path: a prompt echo or a truncated
+    // output must not be saved just because it streamed to the client. The client
+    // is told why nothing was stored.
+    const quality = sceneTranslation._assessTranslationQuality(
+      scene.rawText,
+      cleaned,
+      context,
+      language,
+      req.body,
+    );
+    if (!quality.passed) {
+      console.warn(
+        `[Streaming Translation] Scene ${sceneId}: failed the quality gate (${quality.reason}) — not saving.`,
+      );
+      finished = true;
+      res.write(
+        `data: ${JSON.stringify({
+          error: `The translation failed validation (${quality.reason}). Nothing was saved — try again.`,
+        })}\n\n`,
+      );
+      res.end();
+      return;
+    }
+
+    // Re-translating invalidates any previous polish (see translateScene).
     await scene.update({
       translatedText: cleaned,
       status: "translated",
       contextSummary: summary,
+      finalText: null,
+      polishEdits: [],
     });
 
     finished = true;
