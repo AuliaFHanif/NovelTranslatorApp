@@ -134,7 +134,9 @@ class ScenePolishService {
             role: "user",
             content:
               `Your previous polish failed validation: ${validation.reason}. ` +
-              "Retry with minimal edits. Keep locked terms and all numeric values exactly intact.",
+              "Retry with minimal edits. Never delete sentences, dialogue or passages — " +
+              "every line of the translation must survive. Keep locked terms and all numeric " +
+              "values exactly intact, and keep one paragraph per paragraph.",
           },
         ];
       } catch (error) {
@@ -224,7 +226,84 @@ class ScenePolishService {
       };
     }
 
+    // The drift / number / locked-term checks all passed a polish that had quietly
+    // DELETED a 285-word dialogue exchange (word-level similarity 0.94 — well under
+    // the 0.45 drift cap), so measure the damage directly rather than in aggregate.
+    const words = (originalText.match(/\S+/g) || []).length;
+    const deletedRun = this._longestDeletedRunWords(originalText, polishedText);
+    const maxDeletedRun = options.maxDeletedRunWords || Math.max(30, Math.round(words * 0.03));
+    if (deletedRun > maxDeletedRun) {
+      return {
+        passed: false,
+        reason: `deleted_passage words=${deletedRun} threshold=${maxDeletedRun}`,
+      };
+    }
+
+    const quoteLoss = this._quoteCount(originalText) - this._quoteCount(polishedText);
+    const maxQuoteLoss = Math.max(2, Math.round(this._quoteCount(originalText) * 0.02));
+    if (quoteLoss > maxQuoteLoss) {
+      return {
+        passed: false,
+        reason: `quote_loss removed=${quoteLoss} threshold=${maxQuoteLoss}`,
+      };
+    }
+
+    const before = this._paragraphCount(originalText);
+    const after = this._paragraphCount(polishedText);
+    if (before > 1 && Math.abs(after - before) > Math.max(2, Math.round(before * 0.15))) {
+      return {
+        passed: false,
+        reason: `paragraph_drift before=${before} after=${after}`,
+      };
+    }
+
     return { passed: true, reason: "ok" };
+  }
+
+  /**
+   * Longest run of consecutive sentences in the translation that no longer appear in
+   * the polished text, measured in words. Catches a deleted passage — the failure
+   * mode the aggregate drift ratio cannot see.
+   */
+  _longestDeletedRunWords(originalText, polishedText) {
+    const norm = (s) =>
+      (s || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9' ]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const haystack = norm(polishedText);
+    const sentences = (originalText || "")
+      .replace(/\s+/g, " ")
+      .split(/(?<=[.!?…]["'”’)\]]?)\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    let run = 0;
+    let longest = 0;
+    for (const sentence of sentences) {
+      const key = norm(sentence);
+      const words = (sentence.match(/\S+/g) || []).length;
+      // A lightly edited sentence still shares its opening with the polished text.
+      const probe = key.length > 40 ? key.slice(0, 40) : key;
+      const present = probe.length >= 12 ? haystack.includes(probe) : haystack.includes(key);
+      if (present) {
+        run = 0;
+      } else {
+        run += words;
+        longest = Math.max(longest, run);
+      }
+    }
+    return longest;
+  }
+
+  _quoteCount(text) {
+    return ((text || "").match(/["“”]/g) || []).length;
+  }
+
+  _paragraphCount(text) {
+    return (text || "").split(/\n{2,}/).filter((x) => x.trim()).length;
   }
 
   _computeDriftRatio(originalText, polishedText) {
