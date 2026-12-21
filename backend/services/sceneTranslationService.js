@@ -5,6 +5,7 @@ const { resolveModel } = require("./resolveModel");
 const sceneSmartInjection = require("./sceneSmartInjection");
 const config = require("../config/inference");
 const HOUSE_STYLE = require("../config/houseStyle");
+const paragraphStructure = require("./paragraphStructure");
 
 const TRANSLATION_RETRY_ATTEMPTS = 3;
 const TRANSLATION_RETRY_BASE_DELAY = 750;
@@ -153,9 +154,9 @@ class SceneTranslationService {
           max_tokens: options.max_tokens || MAX_OUTPUT_TOKENS,
         });
 
-        const cleaned = this.stripPromptEcho(
-          this.stripThinking(content),
+        const cleaned = this._restoreParagraphStructure(
           sourceText,
+          this.stripPromptEcho(this.stripThinking(content), sourceText),
         );
         const quality = this._assessTranslationQuality(
           sourceText,
@@ -625,6 +626,15 @@ ${HOUSE_STYLE}`;
     }
 
     return summary;
+  }
+
+  /**
+   * Re-paragraphs a translated chunk so it has one paragraph per source line.
+   * Implementation lives in ./paragraphStructure (shared with the polish pass,
+   * which writes its own text). See that module for why this is mechanical.
+   */
+  _restoreParagraphStructure(sourceText, translatedText) {
+    return paragraphStructure.restore(sourceText, translatedText);
   }
 
   /**

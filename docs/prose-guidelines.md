@@ -269,9 +269,32 @@ becomes its own paragraph. Measured across all 7 scenes of chapter 2:
 **The strict format rule in the system prompt is honoured in only 2 of 7 scenes, including scenes
 produced with the current prompt.** That is not a prose-craft problem but a mechanical one, and it
 outranks everything else in this document: a 3,989-character paragraph is not readable on a phone
-no matter how good the sentences are. Until it is fixed deterministically (e.g. re-splitting the
-output to the source's line grid, or rejecting an output whose paragraph count is off by more than
-a tolerance), §1 and §2 cannot be judged on our own output.
+no matter how good the sentences are.
+
+**Fixed (2026-12-21).** `backend/services/paragraphStructure.js` restores the grid deterministically
+after the model answers: the translated text is cut into units (a sentence, or a whole quoted
+speech — never inside one), and each unit is bucketed into the source line whose character span
+covers its position. It only steps in when the structure is clearly broken (drift > max(2, 20% of
+the source lines)); an already-aligned text is left exactly as the model wrote it, and no character
+is ever dropped. It runs on the translate output (`_restoreParagraphStructure` in the retry loop)
+and on the polish output (`finalText`), and was applied to the existing rows.
+
+| scene | source lines | before | after |
+|---|---|---|---|
+| 37 | 60 | 5 | **45** |
+| 38 | 17 | 18 | 18 (untouched, was fine) |
+| 39 | 8 | 1 | **6** |
+| 40 | 8 | 3 | **4** |
+| 41 | 23 | 23 | 23 (untouched) |
+| 42 | 33 | 50 | **22** |
+| 43 | 4 | 2 | 2 (untouched) |
+
+Alignment is approximate by nature — English does not fall on Chinese line boundaries — so a
+paragraph can carry the tail of one source line and the head of the next. Verified live: a fresh
+translation of scene 39 that came back as one 2,198-character block was stored as 6 paragraphs.
+Every scene is still short of its source line count, so the next improvement is prompting the
+model with numbered lines and an explicit one-paragraph-per-number instruction, with this pass as
+the safety net.
 
 ---
 

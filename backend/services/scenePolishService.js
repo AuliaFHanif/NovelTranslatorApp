@@ -4,6 +4,7 @@ const { resolveModel } = require("./resolveModel");
 const sceneSmartInjection = require("./sceneSmartInjection");
 const config = require("../config/inference");
 const HOUSE_STYLE = require("../config/houseStyle");
+const paragraphStructure = require("./paragraphStructure");
 
 const POLISH_RETRY_ATTEMPTS = 3;
 const POLISH_RETRY_BASE_DELAY = 800;
@@ -49,14 +50,18 @@ class ScenePolishService {
       options,
     });
 
-    // Store edits but keep finalText as source of truth
+    // Store edits but keep finalText as source of truth. The polish pass rewrites
+    // the text, so the source's paragraph grid is restored here too — the model
+    // flattens it as often as the translate pass does.
+    const finalText = paragraphStructure.restore(scene.rawText, result.finalText);
+
     await scene.update({
-      finalText: result.finalText,
+      finalText,
       polishEdits: result.edits.map((e) => ({ ...e, applied: true })),
       status: "polished",
     });
 
-    return { scene, edits: result.edits, finalText: result.finalText };
+    return { scene, edits: result.edits, finalText };
   }
 
   async _runPolishWithRetry({
