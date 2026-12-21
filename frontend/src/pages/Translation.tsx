@@ -260,8 +260,8 @@ export function Translation() {
 
     if (!isLmStudioOnline) {
       await showError(
-        "Ollama Offline",
-        "Cannot translate while Ollama is offline.",
+        "Model Server Offline",
+        "Cannot translate while the local model server is offline.",
       );
       return;
     }
@@ -446,8 +446,8 @@ export function Translation() {
 
     if (!isLmStudioOnline) {
       await showError(
-        "Ollama Offline",
-        `Cannot run pass ${pass} while Ollama is offline.`,
+        "Model Server Offline",
+        `Cannot run pass ${pass} while the local model server is offline.`,
       );
       return;
     }
@@ -694,14 +694,14 @@ export function Translation() {
       const lmStudioStatus = health.services?.lmStudio?.status;
       const lmStudioMessage =
         health.services?.lmStudio?.message ||
-        "Ollama service is not available.";
+        "The local model server is not available.";
 
       if (health.status === "ok" && lmStudioStatus === "connected") {
         setApiStatus("ok");
         if (!silent) {
           await showSuccess(
             "Connection Successful",
-            "API and Ollama are responding correctly.",
+            "The API and the local model server are responding correctly.",
           );
         }
       } else {
@@ -711,7 +711,7 @@ export function Translation() {
             "Connection Failed",
             lmStudioStatus === "disconnected"
               ? lmStudioMessage
-              : "API responded but Ollama is not connected.",
+              : "The API responded but the model server is not connected.",
           );
         }
       }

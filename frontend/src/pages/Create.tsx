@@ -217,7 +217,7 @@ export function Create() {
         <div className="flex gap-4 pt-4">
           <Button
             type="submit"
-            disabled={isSubmitting || !title.trim() || !genre}
+            disabled={isSubmitting || !title.trim()}
             className="bg-[#8b2626] text-white font-sans tracking-[0.2em] text-[10px] px-6 rounded-sm uppercase h-10 hover:bg-[#701c1c] disabled:bg-[#e8dfcf] disabled:text-[#a0908b] disabled:hover:bg-[#e8dfcf] disabled:opacity-80 disabled:cursor-not-allowed"
           >
             {isSubmitting
