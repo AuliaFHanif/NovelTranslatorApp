@@ -7,7 +7,7 @@ export interface Scene {
   rawText: string;
   translatedText?: string;
   finalText?: string;
-  status: 'pending' | 'segmented' | 'analyzed' | 'translated' | 'polished' | 'complete';
+  status: 'pending' | 'segmented' | 'translated' | 'polished' | 'complete';
   polishEdits?: PolishEdit[];
   contextSummary?: string;
   tokenCount: number;

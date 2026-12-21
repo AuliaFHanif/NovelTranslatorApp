@@ -136,7 +136,7 @@ export function ContextLibrary() {
       <div className="bg-[#f2eadc]/60 border border-[#d8cdbd] rounded-sm p-6 mb-8 text-[13px] leading-relaxed font-serif text-[#5c504b]">
         Glossary entries are injected into every{" "}
         <strong>translation prompt</strong> to ensure consistency. These are the
-        terms you have approved via the <strong>Analyze Pass (Pass 2)</strong>.
+        terms you have approved from the <strong>Extract Terms pass (Pass 2)</strong>.
       </div>
 
       {/* Dictionary Section */}
@@ -251,7 +251,7 @@ export function ContextLibrary() {
               <div className="py-8 text-center text-[#a0908b] italic text-sm">
                 {isLoading
                   ? "Loading library..."
-                  : "No active dictionary entries. Run Analysis to begin."}
+                  : "No active dictionary entries. Run the Extract Terms pass (Pass 2) to begin."}
               </div>
             )}
           </div>

@@ -30,7 +30,7 @@ export function Home() {
         className="text-center max-w-[500px] mb-12 text-[#5c504b] leading-8 italic text-lg mx-auto"
         style={{ fontFamily: "Georgia, serif" }}
       >
-        Two-pass AI translation for Chinese and Japanese web novels — with
+        Four-pass AI translation for Chinese and Japanese web novels — with
         genre-aware prompting, series context, and a full chapter archive.
       </p>
 

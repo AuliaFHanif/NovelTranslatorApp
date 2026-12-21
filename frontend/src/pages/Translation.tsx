@@ -957,7 +957,7 @@ export function Translation() {
       <div className="flex-1 flex gap-6 min-h-0 mb-6 overflow-hidden">
         {/* MAIN WORKSPACE */}
         <div className="flex-1 flex gap-4 min-h-0 overflow-hidden">
-          {/* Column 1: Source & Analysis */}
+          {/* Column 1: Source & Context */}
           <div className="flex-[0.4] flex flex-col gap-4 min-h-0 h-full">
             {/* Source Card */}
             <div className="flex-1 basis-0 flex flex-col border border-[#d8cdbd] bg-[#FBF9F6] rounded-sm shadow-sm min-h-0">
@@ -992,7 +992,7 @@ export function Translation() {
               </div>
             </div>
 
-            {/* Analysis Card */}
+            {/* Scene Context card */}
             <div className="flex-1 basis-0 flex flex-col border border-[#d8cdbd] bg-[#FBF9F6] rounded-sm shadow-sm min-h-0 relative">
               <div className="px-4 py-2.5 border-b border-[#d8cdbd] shrink-0 bg-[#f2eadc]/30">
                 <span className="text-[10px] tracking-[0.2em] font-sans text-[#a0908b] uppercase font-bold">
@@ -1234,8 +1234,6 @@ export function Translation() {
                         <div className="w-1.5 h-1.5 bg-[#d8c080] rounded-full" title="Polished, Pending Review" />
                       ) : s.status === "translated" ? (
                         <div className="w-1.5 h-1.5 bg-[#8B2626] rounded-full" title="Translated" />
-                      ) : s.status === "analyzed" ? (
-                        <div className="w-1.5 h-1.5 bg-[#3b82f6] rounded-full" title="Analyzed" />
                       ) : null}
                     </div>
                   </div>

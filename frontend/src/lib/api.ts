@@ -257,15 +257,6 @@ export async function deleteChapter(id: number): Promise<void> {
   });
 }
 
-export async function deleteChapterResult(chapterId: number): Promise<void> {
-  await requestJson<ApiItemResponse<void>>(
-    `/translation/chapters/${chapterId}/export`,
-    {
-      method: "DELETE",
-    },
-  );
-}
-
 export async function getHealthStatus(): Promise<HealthResponse> {
   return requestJson<HealthResponse>("/health");
 }
