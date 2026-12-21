@@ -257,6 +257,8 @@ class SceneTranslationService {
       /^\s*Glossary:\s*$/m,
       /^\s*-\s\[[A-Z][A-Z _-]*\]\s/m,
       /Translate this scene:/i,
+      /Translate the scene below/i,
+      /produce exactly one paragraph per line/i,
       /Previous Scene Summary:/i,
       /Previous Scene \(its closing lines/i,
     ];
@@ -671,6 +673,8 @@ ${HOUSE_STYLE}`;
       /^\s*Glossary:\s*$/m,
       /^\s*-\s\[[A-Z][A-Z _-]*\]\s/m,
       /Translate this scene:/i,
+      /Translate the scene below/i,
+      /produce exactly one paragraph per line/i,
       /Previous Scene/i,
     ];
     const echoed = markers.some(
@@ -678,10 +682,36 @@ ${HOUSE_STYLE}`;
     );
     if (!echoed) return text;
 
-    const MARKER = "translate this scene:";
-    const idx = text.toLowerCase().lastIndexOf(MARKER);
-    if (idx !== -1) {
-      const tail = text.slice(idx + MARKER.length).trim();
+    // Where the prompt ends and the translation begins. Several candidate
+    // boundaries, tried latest-first, each accepted only if what follows is clean:
+    // the end of the source-presentation instruction ("…separated by a blank
+    // line."), the instruction's lead-in (older prompt wording), or — when the
+    // echo reproduced the source too — the last source line. Cutting at the
+    // lead-in was not enough: the rest of the instruction stayed in the tail and
+    // made the tail look like an echo, so nothing was repaired and the gate
+    // discarded the whole generation.
+    const candidates = [];
+    for (const marker of [
+      "separated by a blank line.",
+      "translate the scene below",
+      "translate this scene:",
+    ]) {
+      const at = text.toLowerCase().lastIndexOf(marker);
+      if (at !== -1) candidates.push(at + marker.length);
+    }
+    const sourceLines = (sourceText || "")
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const lastSourceLine = sourceLines[sourceLines.length - 1];
+    if (lastSourceLine) {
+      const at = text.lastIndexOf(lastSourceLine);
+      if (at !== -1) candidates.push(at + lastSourceLine.length);
+    }
+
+    candidates.sort((a, b) => b - a);
+    for (const cut of candidates) {
+      const tail = text.slice(cut).trim();
       const tailIsClean = !markers.some(
         (pattern) => pattern.test(tail) && !pattern.test(sourceText),
       );
