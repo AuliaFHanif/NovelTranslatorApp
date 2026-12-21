@@ -14,6 +14,32 @@ const glossaryRoutes = require("./routes/glossary");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Crash guards. Node 22 terminates the process on an unhandled promise rejection,
+// so one rejected promise in a background LLM call or a Sequelize query takes the
+// whole API down silently and the UI can only report a connection error. Log both
+// and stay up: a failed request is better than a dead server.
+let httpServer = null;
+process.on("unhandledRejection", (reason) => {
+  console.error(
+    "[unhandledRejection]",
+    reason && reason.stack ? reason.stack : reason,
+  );
+});
+process.on("uncaughtException", (error) => {
+  console.error(
+    "[uncaughtException]",
+    error && error.stack ? error.stack : error,
+  );
+  // State is undefined after an uncaught exception: stop accepting new work, let
+  // in-flight responses finish, then exit so the supervisor can restart cleanly.
+  if (httpServer && httpServer.listening) {
+    httpServer.close(() => process.exit(1));
+    setTimeout(() => process.exit(1), 5000).unref();
+  } else {
+    process.exit(1);
+  }
+});
 // Bind to loopback by default — the API has no auth and exposes an LLM proxy.
 // Set HOST=0.0.0.0 explicitly to expose on the LAN.
 const HOST = process.env.HOST || "127.0.0.1";
@@ -90,6 +116,7 @@ sequelize
     server.requestTimeout = requestTimeoutMs;
     server.headersTimeout = requestTimeoutMs;
     server.keepAliveTimeout = 65000;
+    httpServer = server;
   })
   .catch((err) => {
     console.error("✗ Database connection failed:", err.message);

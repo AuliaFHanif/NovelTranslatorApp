@@ -432,7 +432,7 @@ export async function getScenes(chapterId: number): Promise<Scene[]> {
 
 export async function runSceneSegmentation(
   chapterId: number,
-  options?: { language?: string; model?: string },
+  options?: { language?: string; model?: string; force?: boolean },
 ): Promise<{ success: boolean; scenesCreated: number; data: Scene[] }> {
   return await requestJson<{ success: boolean; scenesCreated: number; data: Scene[] }>(
     `/scenes/chapters/${chapterId}/segment`,

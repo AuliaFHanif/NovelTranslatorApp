@@ -30,7 +30,6 @@ import {
   deleteScene,
   deleteAllScenes,
   extractSceneTerms,
-  bulkApproveTermsToScene,
   // Real-time translation stream helper
   streamSceneTranslation,
   type AIModel,
@@ -101,11 +100,6 @@ export function Translation() {
       thinkingRef.current.scrollTop = thinkingRef.current.scrollHeight;
     }
   }, [thinkingText]);
-
-  // Simulation states
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simStep, setSimStep] = useState(0);
-  const [simLogs, setSimLogs] = useState<string[]>([]);
 
   const seriesId = Number(searchParams.get("seriesId") || "0");
   const chapterId = Number(searchParams.get("chapterId") || "0");
@@ -473,6 +467,9 @@ export function Translation() {
 
         const result = await runSceneSegmentation(chapter.id, {
           model: modelName,
+          // The user has just confirmed the destructive re-segment above; the API
+          // requires the same confirmation (409 without it).
+          force: true,
         });
         await loadTranslationChapter();
         await showSuccess(
@@ -785,158 +782,6 @@ export function Translation() {
     }
   }
 
-  const runE2ESimulation = async () => {
-    if (!chapter) return;
-    setIsSimulating(true);
-    setSimStep(1);
-    setSimLogs([
-      "[Simulation] Initializing E2E Autoplay...",
-      "[Simulation] Bootstrapping workspace and establishing connections...",
-      `[Simulation] Model target: ${modelName}`
-    ]);
-    
-    try {
-      // Step 1: Segmentation
-      setSimLogs(prev => [...prev, "[Pass 1] Starting Scene Segmentation...", "[Pass 1] Invoking Ollama with chapter paragraphs..."]);
-      const segResult = await runSceneSegmentation(chapter.id, { model: modelName });
-      await loadTranslationChapter();
-      setSimLogs(prev => [
-        ...prev,
-        `[Pass 1] Success! Story divided into ${segResult.scenesCreated} logical scenes.`,
-        "[Pass 1] Scene boundaries successfully persisted in PostgreSQL."
-      ]);
-      setSimStep(2);
-      await new Promise(r => setTimeout(r, 2000));
-
-      // Step 2: Term Extraction
-      const scenesData = await getScenes(chapterId);
-      setSimLogs(prev => [...prev, "[Pass 2] Starting Term & Name Extraction...", "[Pass 2] Identifying key characters, locations, items, and concepts..."]);
-      const allTerms: GlossaryCandidate[] = [];
-      for (const scene of scenesData) {
-        setSimLogs(prev => [...prev, `[Pass 2] Extracting terms from Scene ${scene.sequence}...`]);
-        const result = await extractSceneTerms(scene.id, { model: modelName });
-        if (result.terms) {
-          allTerms.push(...result.terms);
-        }
-      }
-      
-      // Filter & Deduplicate
-      const seenTerms = new Set<string>();
-      const filteredTerms: GlossaryCandidate[] = [];
-      for (const t of allTerms) {
-        if (t.existingId !== null || t.matchType !== "new") continue;
-        const norm = t.term.trim().toLowerCase().normalize("NFKC");
-        if (seenTerms.has(norm)) continue;
-        seenTerms.add(norm);
-        filteredTerms.push(t);
-      }
-
-      setSimLogs(prev => [
-        ...prev,
-        `[Pass 2] Extracted ${allTerms.length} raw candidates.`,
-        `[Pass 2] Filtered down to ${filteredTerms.length} unique NEW terms (excluding existing terms).`,
-        `[Pass 2] Simulating Glossary Candidate Checklist Dialog...`
-      ]);
-
-      if (filteredTerms.length > 0) {
-        setExtractedTerms(filteredTerms);
-        setIsGlossaryDialogOpen(true);
-        setSimLogs(prev => [...prev, "[Pass 2] Demo: Autocomplete user checklist. Approving candidates to Series Glossary..."]);
-        await new Promise(r => setTimeout(r, 3000));
-        
-        // Auto-approve terms
-        const selectedTerms = filteredTerms.map((t) => ({
-          term: t.term,
-          type: t.type,
-          proposedTranslation: t.proposedTranslation || t.term,
-          definition: t.definition || t.term,
-          confidence: t.confidence,
-        }));
-        await bulkApproveTermsToScene(seriesId, chapter?.Series?.language || "zh", selectedTerms);
-        setIsGlossaryDialogOpen(false);
-        setSimLogs(prev => [...prev, `[Pass 2] Success! Approved ${selectedTerms.length} terms saved in the library database.`]);
-      } else {
-        setSimLogs(prev => [...prev, "[Pass 2] No new terms found. Continuing..."]);
-      }
-      setSimStep(3);
-      await new Promise(r => setTimeout(r, 2000));
-
-      // Step 3: Smart Glossary Injection & Translation
-      setSimLogs(prev => [
-        ...prev,
-        "[Pass 3] Starting Context-Aware Translation...",
-        "[Pass 3] Activating Smart Glossary Injection system...",
-        "[Pass 3] Injecting scene-specific names/places in prompt context..."
-      ]);
-      const updatedScenes = await getScenes(chapterId);
-      for (const scene of updatedScenes) {
-        setSimLogs(prev => [...prev, `[Pass 3] Translating Scene ${scene.sequence} with Smart Injection...`]);
-        await translateScene(scene.id, { model: modelName });
-      }
-      await loadTranslationChapter();
-      setSimLogs(prev => [...prev, "[Pass 3] Success! All scenes translated with smart vocabulary injections."]);
-      setSimStep(4);
-      await new Promise(r => setTimeout(r, 2000));
-
-      // Step 4: Constrained Polishing Side-by-Side Review
-      setSimLogs(prev => [
-        ...prev,
-        "[Pass 4] Starting Constrained Phrasing Polishing...",
-        "[Pass 4] Generating style, clarity, and grammatical alternative edits..."
-      ]);
-      const translatedScenes = await getScenes(chapterId);
-      for (const scene of translatedScenes) {
-        setSimLogs(prev => [...prev, `[Pass 4] Polishing Scene ${scene.sequence}...`]);
-        await polishScene(scene.id, { model: modelName });
-      }
-      await loadTranslationChapter();
-      setSimLogs(prev => [
-        ...prev,
-        "[Pass 4] Polish pass complete. Simulating Side-by-Side Polish Review panel...",
-        "[Pass 4] Auto-selecting edits and committing approvals..."
-      ]);
-      
-      const polishedScenes = await getScenes(chapterId);
-      if (polishedScenes.length > 0) {
-        setSelectedSceneId(polishedScenes[0].id);
-        setPolishPanelVisible(true);
-        await new Promise(r => setTimeout(r, 3000));
-
-        // Apply edits for all scenes
-        for (const scene of polishedScenes) {
-          const edits = scene.polishEdits || [];
-          let computedText = scene.translatedText || "";
-          for (const edit of edits) {
-            computedText = computedText.replace(edit.original, edit.replacement);
-          }
-          await fetch(`${API_BASE_URL}/scenes/${scene.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              translatedText: scene.translatedText,
-              finalText: computedText,
-              polishEdits: edits.map(e => ({ ...e, applied: true })),
-              status: "complete",
-            }),
-          });
-        }
-        await loadTranslationChapter();
-        setSimLogs(prev => [...prev, "[Pass 4] Success! All polish edits approved and committed. Scenes marked complete (emerald dot status)."]);
-      }
-      setSimStep(5);
-      await new Promise(r => setTimeout(r, 2000));
-
-      // Step 5: DOCX Export
-      setSimLogs(prev => [...prev, "[Export] Compiling all approved scene translations into formatted Microsoft Word document...", "[Export] Compiling paragraph runs and generating download blob..."]);
-      await handleExportDocx();
-      setSimLogs(prev => [...prev, "[Export] Success! Formatted DOCX file downloaded to system. E2E pipeline completed successfully! 🎉"]);
-      setSimStep(6);
-    } catch (err) {
-      console.error(err);
-      setSimLogs(prev => [...prev, `[Error] Simulation failed: ${err instanceof Error ? err.message : String(err)}`]);
-    }
-  };
-
   async function handleExportDocx() {
     if (!chapter) return;
     if (scenes.length === 0) {
@@ -1085,15 +930,6 @@ export function Translation() {
               </Button>
             </div>
 
-            <div className="w-[1px] h-8 bg-[#d8cdbd] mx-1" />
-
-            <Button
-              onClick={() => void runE2ESimulation()}
-              disabled={isSimulating || !isLmStudioOnline}
-              className="bg-[#8b2626] hover:bg-[#701c1c] text-white h-8 text-[9px] tracking-widest rounded-sm px-4 font-sans uppercase shadow-sm border-none mr-2 cursor-pointer transition-all"
-            >
-              {isSimulating ? "SIMULATION RUNNING" : "AUTOPLAY E2E SIMULATION"}
-            </Button>
             <Button
               variant="outline"
               onClick={() => void loadTranslationChapter()}
@@ -1528,100 +1364,6 @@ export function Translation() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {isSimulating && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-2xl bg-[#FBF9F6] border border-[#d8cdbd] rounded-sm p-6 shadow-2xl flex flex-col gap-6 max-h-[85vh]">
-            <div className="flex justify-between items-start border-b border-[#d8cdbd]/60 pb-3">
-              <div>
-                <h3 className="text-[14px] font-bold font-sans uppercase tracking-[0.2em] text-[#8B2626]">
-                  E2E PIPELINE SIMULATION ACTIVE
-                </h3>
-                <p className="text-[10px] text-[#a0908b] font-sans uppercase mt-0.5 tracking-wider font-bold">
-                  Autoplayer: Simulating 4-Pass Pipeline & Smart Glossary Injection
-                </p>
-              </div>
-              {simStep === 6 && (
-                <Button
-                  onClick={() => setIsSimulating(false)}
-                  className="h-7 text-[9px] tracking-widest bg-[#2f7a46] hover:bg-[#1a4d2e] text-white px-4 font-sans uppercase rounded-sm border-none shadow-sm cursor-pointer"
-                >
-                  CLOSE
-                </Button>
-              )}
-            </div>
-
-            {/* Stepper progress */}
-            <div className="grid grid-cols-5 gap-2 shrink-0">
-              {[
-                { name: "SEGMENT", step: 1 },
-                { name: "TERMS", step: 2 },
-                { name: "TRANSLATE", step: 3 },
-                { name: "POLISH", step: 4 },
-                { name: "EXPORT", step: 5 },
-              ].map((s) => {
-                const isActive = simStep === s.step;
-                const isCompleted = simStep > s.step;
-                return (
-                  <div key={s.name} className="flex flex-col gap-1.5 items-center">
-                    <div
-                      className={`w-full h-1 rounded-full transition-all duration-500 ${
-                        isActive
-                          ? "bg-[#8B2626] shadow-[0_0_8px_rgba(139,38,38,0.4)] animate-pulse"
-                          : isCompleted
-                            ? "bg-[#2f7a46]"
-                            : "bg-[#d8cdbd]/40"
-                      }`}
-                    />
-                    <span
-                      className={`text-[8px] font-bold font-sans tracking-wider uppercase text-center ${
-                        isActive
-                          ? "text-[#8B2626]"
-                          : isCompleted
-                            ? "text-[#2f7a46]"
-                            : "text-[#a0908b]"
-                      }`}
-                    >
-                      {s.name}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Terminal logger */}
-            <div className="flex-1 min-h-0 flex flex-col gap-2">
-              <span className="text-[9px] font-bold font-sans uppercase tracking-widest text-[#807068]">
-                Console Logs
-              </span>
-              <div
-                id="sim-terminal"
-                className="flex-1 bg-[#251e1b] text-[#f2eadc] font-mono p-4 rounded-sm border border-[#1e1917] overflow-y-auto text-[11px] leading-relaxed shadow-inner h-60 custom-scrollbar"
-              >
-                {simLogs.map((log, i) => (
-                  <div key={i} className={log.startsWith("[Error") ? "text-red-400 font-bold" : log.startsWith("[Success") || log.startsWith("[Pass") && log.includes("Success") || log.includes("🎉") ? "text-emerald-400 font-bold" : log.startsWith("[Pass") ? "text-amber-300 font-bold" : ""}>
-                    {log}
-                  </div>
-                ))}
-                <div className="animate-pulse inline-block w-1.5 h-3 bg-[#f2eadc] ml-1" />
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center text-[9px] font-sans text-[#a0908b] tracking-wider uppercase border-t border-[#d8cdbd]/40 pt-3 shrink-0 font-bold">
-              <span>Step {Math.min(simStep, 5)} of 5</span>
-              {simStep < 6 ? (
-                <span className="animate-pulse text-[#8B2626] font-bold">
-                  AI SIMULATION RUNNING...
-                </span>
-              ) : (
-                <span className="text-[#2f7a46] font-bold">
-                  SIMULATION COMPLETE 🎉
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

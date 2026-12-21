@@ -37,6 +37,20 @@ router.post("/chapters/:chapterId/segment", async (req, res) => {
     const chapter = await Chapter.findByPk(req.params.chapterId);
     if (!chapter) return res.status(404).json({ error: "Chapter not found" });
 
+    // Re-segmenting is destructive: createScenesFromChapter hard-deletes the
+    // chapter's scenes, taking their translations, polish edits and context with
+    // them. The UI asks the user first; the API enforces the same answer, so a
+    // script or a stale tab cannot wipe a translated chapter by accident.
+    const existingScenes = await Scene.count({ where: { chapterId: chapter.id } });
+    if (existingScenes > 0 && req.body?.force !== true) {
+      return res.status(409).json({
+        error:
+          `Chapter ${chapter.id} already has ${existingScenes} scene(s). Re-segmenting deletes ` +
+          "them, including their translations and polish edits. Send { \"force\": true } to confirm.",
+        existingScenes,
+      });
+    }
+
     const scenes = await sceneCreation.createScenesFromChapter(
       chapter.id,
       chapter.rawText,
