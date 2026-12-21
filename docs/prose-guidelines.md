@@ -321,6 +321,31 @@ wording is what the repair searches for; the captured echo is kept at
 `hymt3-ab/echo-scene42-raw.txt`. Worth remembering: **changing prompt text means re-checking the
 echo repair**, or a scene starts failing the gate on a generation that was actually fine.
 
+### 5.3 The polish pass can damage the text — now guarded
+
+Scene 37's re-polish came back with a **285-word dialogue exchange deleted**, 11 quotation marks
+gone, and the paragraph grid flattened 60 → 54 (3,442 words → 3,154). Every existing check passed
+it: the drift ratio was 0.06 against a 0.45 cap, the numbers were intact and the locked terms were
+present. A deletion is invisible to aggregate metrics, so `_validatePolishOutput` now measures the
+damage directly:
+
+| reason | threshold |
+|---|---|
+| `deleted_passage` | longest run of consecutive translated sentences absent from the polished text, in words — reject above `max(30, 3% of words)` |
+| `quote_loss` | quotation marks removed — reject above `max(2, 2%)` |
+| `paragraph_drift` | paragraph count moving more than `max(2, 15%)` either way |
+
+A rejection goes through the existing corrective retry (the retry message now says explicitly that
+no sentence, dialogue line or passage may be deleted) and, if it still fails, the polish throws and
+nothing is written. Verified: the damaged polish → `deleted_passage words=190 threshold=103`; the
+good one → PASS.
+
+Root cause is the model, not the guard: **polish is the specialist's weak pass**. Hy-MT3-A3B lost it
+in the per-pass measurements (Qwen: 526 s, 14 genuine locked-term edits) and took ~20 minutes on a
+20k-character scene. Running polish on the general model is the real fix; the guard keeps the damage
+out of the DB until then. Scene 37's damaged `finalText` was backed up to
+`hymt3-ab/s37-damaged-polish.json` and cleared.
+
 ---
 
 ## 6. What the pipeline already enforces, and what is still only advice
