@@ -310,6 +310,17 @@ separated by a blank line." The numbered variant was rejected only because of th
 it was otherwise as accurate. The deterministic pass stays in place as the safety net for the runs
 where the model still ignores the instruction.
 
+**End-to-end confirmation** (fresh translations through the API, not the harness): scene 39 → 8
+source lines / **8 paragraphs exactly**; scene 42 (33 lines, chunked) → **33 paragraphs exactly**,
+9,232 chars, gate PASS. Both came back with the paragraph grid already correct.
+
+One run produced no text at all: scene 42 also triggered the model's prompt echo (a stochastic
+failure — it echoes the prompt and *then* translates correctly). The echo repair
+(`stripPromptEcho`) had to be re-anchored to the END of the new instruction, because the prompt
+wording is what the repair searches for; the captured echo is kept at
+`hymt3-ab/echo-scene42-raw.txt`. Worth remembering: **changing prompt text means re-checking the
+echo repair**, or a scene starts failing the gate on a generation that was actually fine.
+
 ---
 
 ## 6. What the pipeline already enforces, and what is still only advice
