@@ -63,7 +63,6 @@ module.exports = (sequelize, DataTypes) => {
     },
     title: DataTypes.STRING(255),
     rawText: DataTypes.TEXT,
-    finalText: DataTypes.TEXT,
     strategyProfile: DataTypes.JSONB
   }, {
     sequelize,
