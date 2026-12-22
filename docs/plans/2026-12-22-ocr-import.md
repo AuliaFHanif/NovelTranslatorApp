@@ -105,6 +105,26 @@ det/rec "small", models bundled — no download on first use.
 **no-op** (identical output measured with `ch` on a Japanese page) — kept as documentation of intent.
 *Reversible:* yes — engine choice is confined to `backend/ocr/`.
 
+**D8 — Vertical Japanese manga pages are in scope after all; ja is recognised with manga-ocr.** *(supersedes D1, 2026-12-22)*
+*Why:* the real sample the user supplied is a 216-page Japanese manga volume (WebP, vertical
+tategaki, panels and bubbles) — not scanned prose. Measured on real pages, PP-OCRv6's Japanese path
+drops **every `。`** and almost all small kana, while reading the kanji/kana bodies fine:
+
+| per page | PP-OCRv6 rec | manga-ocr rec |
+|---|---|---|
+| 010 | 751 chars, `。`=0, small kana 2 | 808 chars, `。`=11, small kana 11 |
+| 060 | 682 chars, `。`=0, small kana 0 | 811 chars, `。`=26, small kana 10 |
+| 100 | 503 chars | 652 chars, `。`=12 |
+
+*Decided:* keep RapidOCR's **detector** (38/39, 40/41 of its boxes are correctly vertical), recognise
+Japanese lines with **manga-ocr**, and order them with a **recursive XY-cut over the line boxes**
+(adapted from `detection_service.order_bubbles` in MangaTranslator).
+*Consequence:* ~4.3 s/page on the RTX 4060 (det 0.34 s + rec ~90 ms/line) ≈ 15 min for that volume.
+**Bubble/panel grouping is still approximate** — measured 「」 integrity 108/123 (87.8 %) with XY-cut
+vs 97/123 (78.9 %) with column-band ordering, so ~1 bubble in 8 still has its lines interleaved with
+a neighbour's. Bubble detection (the rest of option B) is the next lever, not a re-tune.
+*Reversible:* yes — per language, in `ocr_worker.py`.
+
 ---
 
 ## 3. Design
@@ -589,3 +609,39 @@ ends at `Chapter.rawText`.
 - Whether chapter-heading detection needs per-series tuning on real light-novel typography (Task 3
   fixtures are synthetic until a real volume is imported in Task 10).
 - s/page on a 200+ page scan and the resulting total time (Task 10).
+
+---
+
+## 9. Real-sample measurement (option C) — 2026-12-22
+
+Sample: `D:\Temp\Fanbox, Fantia, Etc\Tamakko\COMFORT EQUIPMENT -総集編-` — 216 WebP pages, 30 MB,
+921x1307 to 2031x2880, vertical Japanese manga. 12 pages sampled (010, 020, 030, 040, 050, 060, 070,
+080, 090, 100, 110, 120); every page is either a text page (~40 lines) or an art page (0-2 lines) —
+the art pages come back empty, as they should (the user's note).
+
+**manga-ocr over RapidOCR's det boxes, 12-page aggregate**
+
+| | bands (`text_layout.order_lines`) | xycut (`order_bubbles` adapted) |
+|---|---|---|
+| chars / `。` | 6969 / 146 | 6969 / 146 |
+| 「」 intact (opening finds its closing before the next opening) | 97/123 (78.9 %) | **108/123 (87.8 %)** |
+
+**Against the PP-OCRv6 recogniser** (3 pages compared head to head): `。` 0 → 11 / 26 / 12; small kana
+2 → 11, 0 → 10, and 42 on page 100. Characters rose 751→808, 682→811, 503→652 — the difference is
+largely the punctuation and small kana the other recogniser silently dropped.
+
+**Speed on the RTX 4060:** detection 0.33-0.35 s/page (DirectML) + recognition ~90 ms/line ⇒ ~4.3 s per
+40-line page, ≈15 min for the 216-page volume. (PP-OCRv6 alone: 0.8 s/page — 5x faster, and not usable
+for ja because of the dropping.)
+
+**What is still wrong on these pages**
+- ~1 bubble in 8 has its lines interleaved with a neighbouring bubble's (panel boundaries unknown to a
+  pure box sort) — needs bubble detection.
+- Page numbers are recognised as text (`１１`, `１０１`) — the furniture filter must drop digit-only lines.
+- Kanji in stylised/large type still misreads (`摂取を着用` for 貞操帯, katakana noise from SFX boxes).
+
+**Open decision — packaging.** manga-ocr needs torch: a CUDA build + manga-ocr models is ~2.5 GB in
+`backend/ocr/.venv`. Alternatives: share MangaTranslator's venv (`Documents/Code/MangaTranslator/backend/.venv`,
+which already has torch 2.4.1+cu121 + manga-ocr 0.1.12) — zero download but couples the two apps.
+Recommended: own venv via a separate `requirements-ja.txt` so the base (zh) install stays 446 MB and
+`setup.cmd` installs the ja path only when asked.
