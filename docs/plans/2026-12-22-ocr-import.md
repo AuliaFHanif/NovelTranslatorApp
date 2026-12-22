@@ -487,6 +487,29 @@ curl -s "http://127.0.0.1:5000/api/chapters?seriesId=1" | python -c "import json
 
 ---
 
+**DONE — 2026-12-22.** `backend/services/importJobService.js`, `backend/routes/import.js`,
+`/api/import` mounted in `app.js`, `multer` 2.5.0 added, `backend/uploads/import/` gitignored.
+
+End-to-end run (scratch series, 2 real pages from the volume, `_import_e2e.cjs`):
+`/engine` ready → upload 2 files → counted progress `0/1 → 1/2 → 2/2` → `state: done` → preview
+(1 chapter, 1692 chars, `no-headings`) → commit (chapter #1 created, rawText identical) → chapter read
+back through `/api/chapters`. Negatives: re-commit on a finished job → 404 (its directory is gone),
+a text file named `.pdf` → 400 `Not a PDF or image: fake.pdf`. A scratch series is deleted afterwards.
+
+Design points worth keeping:
+- `sweepAndResume()` runs on boot: directories older than 24 h are deleted, and a job left `running`
+  is re-spawned with `--skip-existing` so it continues from its page files.
+- The worker announces each file's page count (`{"event":"start","file":n,"pages":N}`) before working
+  on it, which is what makes the counters real rather than estimated.
+- One job at a time: a second upload gets **409** naming the job that is running.
+- Commit is the only write and it runs in a transaction, numbering from `max(number)+1`.
+
+**Measured caveat:** `pageMs` was **12.3 s/page** in this run because the venv currently holds the
+CPU torch build (the CUDA wheel is still downloading). With CUDA it measured ~4.2 s/page. Same text,
+same flags — only the clock differs. Re-measured once the CUDA build lands.
+
+---
+
 ### Task 6 — Frontend API functions
 
 **Files:** modify `frontend/src/lib/api.ts`.

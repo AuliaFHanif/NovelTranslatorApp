@@ -3,3 +3,6 @@ node_modules
 backend/ocr/.venv/
 .hermes/
 backend/ocr/__pycache__/
+
+# OCR import uploads (job dirs are swept 24h after creation)
+backend/uploads/import/

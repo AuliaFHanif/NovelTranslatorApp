@@ -11,6 +11,8 @@ const translationRoutes = require("./routes/translation");
 const settingsRoutes = require("./routes/settings");
 const sceneRoutes = require("./routes/scenes");
 const glossaryRoutes = require("./routes/glossary");
+const importRoutes = require("./routes/import");
+const importJobs = require("./services/importJobService");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -70,6 +72,7 @@ app.use("/api/translation", translationRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/scenes", sceneRoutes);
 app.use("/api/glossary-terms", glossaryRoutes);
+app.use("/api/import", importRoutes);
 
 // Health check endpoint
 app.get("/health", (req, res) => {
@@ -93,6 +96,13 @@ sequelize
   .then(() => {
     console.log("✓ Database connection successful");
     const server = app.listen(PORT, HOST, () => {
+      // OCR import: drop directories older than a day, resume a job that was running.
+      importJobs
+        .sweepAndResume()
+        .then(({ swept, resumed }) => {
+          if (swept || resumed) console.log(`[import] swept ${swept}, resumed ${resumed}`);
+        })
+        .catch((error) => console.error("[import] sweep failed:", error.message));
       console.log(`✓ Server running on http://${HOST}:${PORT}`);
       console.log(`✓ API endpoints:`);
       console.log(`  - GET  /api/series         (list all series)`);

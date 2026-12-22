@@ -252,6 +252,9 @@ def main() -> int:
         is_pdf = path.suffix.lower() == ".pdf"
         doc = pdf.open(str(path)) if is_pdf else None
         total = len(doc) if doc else 1
+        # Tell the job service how much work this file is, before any page is done:
+        # that is what makes the progress counters real instead of guessed.
+        print(json.dumps({"event": "start", "file": file_index, "pages": total}), flush=True)
 
         for number in range(first, (last or total) + 1):
             if number > total:
