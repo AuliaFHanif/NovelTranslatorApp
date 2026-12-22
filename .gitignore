@@ -1,1 +1,4 @@
 node_modules
+# OCR engine venv (created by backend/ocr/setup.cmd)
+backend/ocr/.venv/
+.hermes/

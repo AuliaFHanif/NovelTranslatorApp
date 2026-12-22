@@ -1,0 +1,13 @@
+# OCR engine (backend/ocr) — see docs/ocr-import.md
+#
+# NOTE: `rapidocr-onnxruntime` is NOT the engine here. It bundles Chinese models
+# only and has no language switch, so Japanese comes out garbled (measured: 289 of
+# ~840 chars on a page, CER 0.73). `rapidocr` 3.x ships the PP-OCRv6 multilingual
+# recognizer, which reads both zh and ja.
+pymupdf>=1.24,<2
+rapidocr>=3.10
+# DirectML: GPU inference on any DX12 card without a CUDA/cuDNN install
+# (~1.6x faster than CPU on the RTX 4060 here). Swap for `onnxruntime` to stay on CPU.
+onnxruntime-directml>=1.24
+pillow
+numpy
