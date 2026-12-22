@@ -427,6 +427,24 @@ node backend/scripts/test_chapter_split.js
 
 ---
 
+**DONE — 2026-12-22.** `backend/services/chapterSplitService.js` + `backend/scripts/test_chapter_split.js`
+(14 checks, all passing: `node backend/scripts/test_chapter_split.js`).
+
+Delivered: `proposeSplit(pages, {language})` → `[{title, startPage, endPage, chars, text, warnings}]`,
+plus `stripFurniture()` — folio lines anywhere, and a running head/footer only when the same short
+line sits first/last on ≥60 % of pages (never fewer than 4 pages, and dropped **by position** so the
+same line mid-page as dialogue survives). Chapters split at line level, so two headings on one page
+still split correctly. Anything before the first heading becomes its own `front-matter` chapter
+rather than being dropped. Warnings: `no-headings`, `tiny-chapter` (<200 chars), `empty-page:N`,
+`low-conf-pages:[…]`.
+
+**Real-page finding:** on 3 real pages from the manga volume there are **0 heading-like lines**, so
+the proposal is one chapter for the whole file with `no-headings` — which is honest, but it means a
+216-page volume arrives as a single blob unless the user splits it. The preview (Task 7) therefore
+needs a cheap "split at this page" control, not just editable numbers.
+
+---
+
 ### Task 4 — Upload + job lifecycle endpoints
 
 **Files:** create `backend/routes/import.js`, `backend/services/importJobService.js`; modify
