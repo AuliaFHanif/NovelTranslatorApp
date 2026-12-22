@@ -11,3 +11,7 @@ rapidocr>=3.10
 onnxruntime-directml>=1.24
 pillow
 numpy
+
+# Japanese (manga) OCR needs a second, optional step: requirements-ja.txt + setup-ja.cmd
+# (torch CUDA + manga-ocr, ~2.5 GB). PP-OCRv6 reads Japanese kanji but drops every
+# '。' and nearly all small kana, so manga-ocr does the ja recognition.

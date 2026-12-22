@@ -1,0 +1,10 @@
+# Japanese (manga) OCR path — optional, ~2.5 GB.
+#
+# Install with `backend\ocr\setup-ja.cmd`, which installs torch/torchvision from
+# PyTorch's own index FIRST and then this file. The split is deliberate: a
+# requirements file can only carry one `--index-url`, and pointing the whole file
+# at download.pytorch.org would hide manga-ocr, while leaving it on PyPI would let
+# the CPU-only Windows torch wheel win over the CUDA build.
+#
+# Measured on the RTX 4060 (torch 2.11.0+cu128): ~90 ms per text line.
+manga-ocr==0.1.12

@@ -21,3 +21,4 @@ if errorlevel 1 (
 
 echo.
 echo OCR engine ready: %~dp0.venv\Scripts\python.exe
+echo Japanese (manga) pages need the optional ja path - run setup-ja.cmd ^(~2.5 GB^).

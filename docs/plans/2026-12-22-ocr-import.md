@@ -385,6 +385,28 @@ furigana. Paste a 3-line excerpt into this plan as evidence.
 
 ---
 
+**DONE — 2026-12-22.** `backend/ocr/ocr_worker.py` + `backend/ocr/reading_order.py`.
+
+Delivered: `--probe` (text-layer vs OCR pages per PDF), the per-page NDJSON contract, page JSON
+files, `--skip-existing`, `--pages`, furniture filter (digit-only folio lines), flags
+(`empty`/`short`/`low-conf`), and both engine paths — zh RapidOCR PP-OCRv6 det+rec, ja RapidOCR det
++ manga-ocr crops, ordered by XY-cut for vertical pages and row bands for horizontal.
+
+Verified: probe on a digital PDF (`textLayerPages [1,2]`), an image-only PDF (`ocrPages [1]`) and a
+WebP (`image, ocrPages [1]`); zh page 891 chars conf 0.988; ja pages 843 / 848 / 688 chars with
+`。`=11 / 26 / 12 and no digit-only lines left in the text; ~4 s/page.
+
+**Divergence from §3.3 (recorded, with reason):** the contract is `--input` **repeatable** and every
+NDJSON line carries `file`. §3.3 implied one worker per file, but model load costs ~20 s — a
+216-page image folder would have paid that 216 times. One invocation now loads once (~10 s), and
+`--pages` is restricted to a single input.
+
+**Divergence 2:** `conf` is **null for ja** and the `low-conf` flag does not apply there. manga-ocr
+returns no score, and the detector's own score is not a recognition confidence — it read 0.806 on a
+real page whose text was good, which flagged a perfectly fine page.
+
+---
+
 ### Task 3 — Split proposal (pure function, no I/O)
 
 **Files:** create `backend/services/chapterSplitService.js`, `backend/scripts/test_chapter_split.js`.
