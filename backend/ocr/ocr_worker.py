@@ -248,13 +248,27 @@ def main() -> int:
     warmed = False
     pdf = _pymupdf() if any(p.suffix.lower() == ".pdf" for p in paths) else None
 
+    # Announce every file's page count BEFORE any page is read: the UI's "page N of M"
+    # has to be true from the first second, not once the worker reaches the last file.
+    # Counting pages is cheap (open the PDF, read len; an image is one page).
+    totals = []
+    for path in paths:
+        if path.suffix.lower() == ".pdf":
+            counter = pdf.open(str(path))
+            try:
+                totals.append(len(counter))
+            finally:
+                counter.close()
+        else:
+            totals.append(1)
+
+    for file_index, total in enumerate(totals):
+        print(json.dumps({"event": "start", "file": file_index, "pages": total}), flush=True)
+
     for file_index, path in enumerate(paths):
         is_pdf = path.suffix.lower() == ".pdf"
         doc = pdf.open(str(path)) if is_pdf else None
-        total = len(doc) if doc else 1
-        # Tell the job service how much work this file is, before any page is done:
-        # that is what makes the progress counters real instead of guessed.
-        print(json.dumps({"event": "start", "file": file_index, "pages": total}), flush=True)
+        total = totals[file_index]
 
         for number in range(first, (last or total) + 1):
             if number > total:

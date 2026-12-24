@@ -554,6 +554,35 @@ Escape closes it, and after a commit the new chapters are listed without a page 
 
 ---
 
+**DONE — 2026-12-24.** `frontend/src/lib/api.ts` (`FormData` content-type skip + the six functions
+and their types), `frontend/src/components/ImportFilesDialog.tsx` (new), `SeriesDetail.tsx`
+(`IMPORT FILES` button + dialog + chapter reload). `tsc --noEmit` exit 0, `npm run build` ✓.
+
+Verified in a real browser (Playwright MCP against the Vite dev server, series 2, two real WebP pages):
+`IMPORT FILES` sits beside `+ ADD CHAPTER` → dialog opens → two files listed with sizes → START OCR
+(disabled while empty) → **READING PAGES, Page 0 of 2 · file 1 of 2, 0 / 2 pages · 0 %** → preview
+(`2 PAGES · 1 PROPOSED CHAPTER`, title input, `PAGES 1–2 · 1692 CHARS · 78 LINES`, the
+"no chapter headings found" chip, `SPLIT AT PAGE` select, monospace textarea holding the recognised
+Japanese) → `CREATE 1 CHAPTER` → "Created 1 chapter from 2 pages" → close → **CHAPTERS (2)** with the
+new chapter listed without a page refresh. The test chapter was deleted again afterwards.
+
+Three defects the browser found that neither `tsc` nor the API test would have:
+1. **Progress said "Page 0 of 1" for a 2-file job** — the worker announced page counts as it reached
+   each file. It now counts every file up front and emits all `start` events before reading a page.
+2. **`START OCR` stayed disabled after picking files** — `addFiles` read the live `FileList` inside a
+   state updater, after the change handler had cleared `input.value`. It now takes an
+   already-materialised `File[]`.
+3. "1 PROPOSED CHAPTERS" pluralisation.
+
+`pageMs` note: the CUDA torch build has landed (`2.11.0+cu128`, `torch.cuda.is_available() == True`,
+worker log "Using CUDA"), so the 12.3 s/page CPU figure above no longer applies.
+
+**Resume verified for real, by accident:** a backend restart while a job was mid-flight left it
+`running` on disk; the next boot logged `[import] swept 0, resumed 1`, re-spawned it with
+`--skip-existing`, and it completed both pages **on CUDA** and wrote `state: done`.
+
+---
+
 ### Task 9 — Resume, sweep, docs
 
 **Files:** modify `backend/services/importJobService.js`; create `docs/ocr-import.md`; modify

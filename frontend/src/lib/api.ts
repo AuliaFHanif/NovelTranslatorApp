@@ -158,12 +158,15 @@ function buildUrl(path: string): string {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  // A FormData body must NOT get a hand-set Content-Type: the browser has to add the
+  // multipart boundary itself, and setting the header drops it.
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const response = await fetch(buildUrl(path), {
+    ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers || {}),
     },
-    ...init,
   });
 
   const body = await response
@@ -614,4 +617,111 @@ export async function streamSceneTranslation(
   } finally {
     reader.releaseLock();
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* OCR import (PDF / images -> text)                                    */
+/* ------------------------------------------------------------------ */
+
+export interface ImportEngine {
+  ready: boolean;
+  python: string;
+  hint: string | null;
+}
+
+export interface ImportFileStatus {
+  name: string;
+  size: number;
+  pages: number;
+}
+
+export interface ImportStatus {
+  jobId: string;
+  state: "running" | "done" | "failed" | "cancelled";
+  files: ImportFileStatus[];
+  pages: { done: number; total: number; current: number };
+  pageMs: number | null;
+  etaSeconds: number;
+  errors: string[];
+}
+
+export interface ImportPageInfo {
+  page: number;
+  file: number;
+  sourcePage: number;
+  chars: number;
+  conf: number | null;
+  flags: string[];
+  /** Recognised text of this page — used to split a chapter at a page boundary. */
+  text: string;
+}
+
+export interface ImportChapterProposal {
+  title: string;
+  startPage: number;
+  endPage: number;
+  chars: number;
+  text: string;
+  warnings: string[];
+  file?: number;
+}
+
+export interface ImportPreview {
+  jobId: string;
+  state: string;
+  language: SourceLanguage;
+  pages: ImportPageInfo[];
+  chapters: ImportChapterProposal[];
+  engine: ImportEngine;
+}
+
+export async function getImportEngine(): Promise<ImportEngine> {
+  const result = await requestJson<ApiItemResponse<ImportEngine>>("/import/engine");
+  return result.data;
+}
+
+/** Multipart upload. `requestJson` leaves Content-Type alone for a FormData body. */
+export async function uploadImportFiles(
+  seriesId: number,
+  files: File[],
+): Promise<ImportStatus> {
+  const form = new FormData();
+  form.append("seriesId", String(seriesId));
+  for (const file of files) form.append("files", file, file.name);
+  const result = await requestJson<ApiItemResponse<ImportStatus>>("/import/upload", {
+    method: "POST",
+    body: form,
+  });
+  return result.data;
+}
+
+export async function getImportStatus(jobId: string): Promise<ImportStatus> {
+  const result = await requestJson<ApiItemResponse<ImportStatus>>(
+    `/import/${jobId}/status`,
+  );
+  return result.data;
+}
+
+export async function getImportPreview(jobId: string): Promise<ImportPreview> {
+  const result = await requestJson<ApiItemResponse<ImportPreview>>(
+    `/import/${jobId}/preview`,
+  );
+  return result.data;
+}
+
+export async function commitImport(
+  jobId: string,
+  chapters: Array<Pick<ImportChapterProposal, "title" | "startPage" | "endPage" | "text">>,
+): Promise<Array<{ id: number; number: number; title: string; chars: number }>> {
+  const result = await requestJson<
+    ApiItemResponse<{ created: Array<{ id: number; number: number; title: string; chars: number }> }>
+  >(`/import/${jobId}/commit`, {
+    method: "POST",
+    body: JSON.stringify({ chapters }),
+  });
+  return result.data.created;
+}
+
+export async function cancelImport(jobId: string): Promise<void> {
+  await requestJson<ApiItemResponse<void>>(`/import/${jobId}`, { method: "DELETE" });
 }

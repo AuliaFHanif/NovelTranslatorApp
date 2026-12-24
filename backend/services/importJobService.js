@@ -267,6 +267,8 @@ async function preview(jobId) {
       chars: r.chars,
       conf: r.conf,
       flags: r.flags,
+      // Text per page is what lets the dialog split a chapter at a page boundary.
+      text: r.text,
     })),
     chapters,
     engine: engine(),

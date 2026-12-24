@@ -23,6 +23,7 @@ import {
   type Chapter,
 } from "../lib/api";
 import { showSuccess, showError, showConfirm } from "../lib/notifications";
+import { ImportFilesDialog } from "../components/ImportFilesDialog";
 
 export function SeriesDetail() {
   const { id } = useParams<{ id: string }>();
@@ -44,6 +45,7 @@ export function SeriesDetail() {
   const [deletingChapterId, setDeletingChapterId] = useState<number | null>(
     null,
   );
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     async function loadSeries() {
@@ -362,6 +364,13 @@ export function SeriesDetail() {
             + ADD CHAPTER
           </Button>
           <Button
+            onClick={() => setImportOpen(true)}
+            variant="outline"
+            className="border-[#d8cdbd] font-sans text-[#8b2626] hover:bg-[#f2eadc] hover:text-[#4A3D39] rounded-sm px-6 text-[10px] tracking-[0.2em] uppercase transition-all bg-transparent h-10"
+          >
+            IMPORT FILES
+          </Button>
+          <Button
             onClick={openEditDialog}
             variant="outline"
             className="border-[#d8cdbd] font-sans text-[#a0908b] hover:bg-[#f2eadc] hover:text-[#4A3D39] rounded-sm px-6 text-[10px] tracking-[0.2em] uppercase transition-all bg-transparent h-10"
@@ -384,6 +393,22 @@ export function SeriesDetail() {
             BACK
           </Button>
         </div>
+
+        {series && (
+          <ImportFilesDialog
+            isOpen={importOpen}
+            onOpenChange={setImportOpen}
+            seriesId={series.id}
+            seriesTitle={series.title}
+            language={series.language}
+            onImported={() => {
+              void (async () => {
+                const chapterData = await listChapters(series.id);
+                setChapters(chapterData);
+              })();
+            }}
+          />
+        )}
 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="max-w-md bg-[#FBF9F6] border-[#d8cdbd]">
