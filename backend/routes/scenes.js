@@ -107,7 +107,6 @@ router.patch("/:id", async (req, res) => {
       const VALID_STATUSES = [
         "pending",
         "segmented",
-        "analyzed",
         "translated",
         "polished",
         "complete",

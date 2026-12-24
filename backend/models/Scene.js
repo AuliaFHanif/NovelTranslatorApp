@@ -54,7 +54,7 @@ module.exports = (sequelize, DataTypes) => {
     charCount: DataTypes.INTEGER,
     wordCount: DataTypes.INTEGER,
     status: {
-      type: DataTypes.ENUM('pending', 'segmented', 'analyzed', 'translated', 'polished', 'complete'),
+      type: DataTypes.ENUM('pending', 'segmented', 'translated', 'polished', 'complete'),
       defaultValue: 'pending'
     },
     polishEdits: {
