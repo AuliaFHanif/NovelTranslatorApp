@@ -198,7 +198,6 @@ The original chapter text. A chapter's progress lives on its scenes, not here.
 * `number` (INT, unique per series, Validate >= 1)
 * `title` (VARCHAR)
 * `rawText` (TEXT, Not Null) — pasted, or produced by the OCR import
-* `strategyProfile` (JSONB, present but read and written by nothing)
 * `createdAt` / `updatedAt`
 
 #### 3. `Scene`
