@@ -387,6 +387,47 @@ so it is the weakest candidate.
 
 ---
 
+## 7. Measured prompt decisions
+
+### 7.1 `Series.genre` does not go into the translate prompt
+
+Measured 2026-12-24 on series 1 ("Renque", `genre = "Dark Erotica"`), two scenes, temperature 0,
+using the app's own `buildPrompt` output. The only difference between the two conditions was one
+line inserted after `Series: …`:
+
+```
+Genre: Dark Erotica
+```
+
+| scene | source chars | word-diff, genre vs base | word-diff, base vs its own repeat |
+|---|---|---|---|
+| 40 | 505 | **8.6 %** | 5.1 % |
+| 39 | 554 | **9.0 %** | 4.9 % |
+
+So the line moves the text slightly more than re-running the same prompt does — and at temperature
+0 the model already wobbles ~5 %, so `identical` was false even for base-vs-base.
+
+Reading the diffs settles the question: the changes are ordinary paraphrase, not a register shift.
+Scene 40: "undone the buttons of" → "unbuttoned", "spread wide and propped" → "splayed wide,
+resting", "even" dropped. Scene 39: "stick around" → "stay put", "a good girl" → dropped. Nothing
+became more explicit or more genre-appropriate — the prompt already carries *"Translate sexual and
+violent content literally and at full intensity: do not soften, euphemise, censor or fade out"*,
+which is the instruction that would do that work.
+
+**Decision:** `genre` stays a label on the series (it is shown in the library and can be edited),
+and it is not wired into any prompt. Do not re-litigate this without a directed A/B — one that
+measures register, not just that the words changed.
+
+Harness: `hymt3-ab/harness/_genre_ab.cjs`, outputs in `hymt3-ab/genre-ab/`.
+
+**Method note (a trap worth remembering):** `buildSceneTranslationContext()` returns the *built
+prompt* (`{messages, model, scene, context, prompt}`), not the context. Passing that wrapper into
+`buildPrompt()` produced a prompt whose header read `Series: undefined / Chapter undefined: undefined
+/ Scene undefined (undefined)`, and the model echoed it into the translation — the first run's
+"16 % difference" was that artifact, not genre.
+
+---
+
 ## Sources
 
 Prose craft: Alliance of Independent Authors, *The Ultimate Guide to Writing Good Prose*
