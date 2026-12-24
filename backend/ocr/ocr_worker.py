@@ -210,7 +210,10 @@ def probe(path: Path) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--input", required=True, action="append",
+    ap.add_argument("--input-list",
+                    help="file listing one input path per line (use for large batches: "
+                         "hundreds of paths overflow the Windows command line)")
+    ap.add_argument("--input", action="append", default=[],
                     help="repeatable; all inputs share one model load")
     ap.add_argument("--lang", choices=["zh", "ja"], default="zh")
     ap.add_argument("--dpi", type=int, default=300)
@@ -220,7 +223,14 @@ def main() -> int:
     ap.add_argument("--probe", action="store_true")
     args = ap.parse_args()
 
-    paths = [Path(p) for p in args.input]
+    raw_inputs = list(args.input or [])
+    if args.input_list:
+        listing = Path(args.input_list)
+        raw_inputs += [line.strip() for line in
+                       listing.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not raw_inputs:
+        ap.error("no inputs: pass --input and/or --input-list")
+    paths = [Path(p) for p in raw_inputs]
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
         print(f"input not found: {', '.join(missing)}", file=sys.stderr)

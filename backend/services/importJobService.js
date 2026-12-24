@@ -101,9 +101,14 @@ function summary(job) {
 /* ------------------------------------------------------------------ worker */
 
 function spawnWorker(job, { skipExisting = false } = {}) {
+  // Hundreds of paths overflow the Windows command line (spawn ENAMETOOLONG), so the
+  // file list travels in a manifest next to the job, not in argv.
+  const manifest = path.join(job.dir, "inputs.txt");
+  fs.writeFileSync(manifest, job.files.map((f) => f.path).join("\n"), "utf8");
+
   const args = [WORKER, "--lang", job.language, "--dpi", String(job.dpi), "--out-dir", job.dir];
   if (skipExisting) args.push("--skip-existing");
-  for (const file of job.files) args.push("--input", file.path);
+  args.push("--input-list", manifest);
 
   const child = spawn(PYTHON, args, { cwd: OCR_DIR, windowsHide: true });
   job.child = child;

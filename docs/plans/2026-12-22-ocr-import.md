@@ -583,6 +583,32 @@ worker log "Using CUDA"), so the 12.3 s/page CPU figure above no longer applies.
 
 ---
 
+**DONE — 2026-12-24. Whole volume, one job, on CUDA.**
+
+`_import_volume.cjs` uploads **all 216 WebP pages** of the sample volume to a scratch series,
+polls, reads the preview, then cancels the job and deletes the series.
+
+| | |
+|---|---|
+| pages / files | 216 / 216 in a single job |
+| wall clock | **908 s = 4.2 s/page** (stable from 3.2 to 4.2 s/page as the run went on) |
+| recognised | **151,261 chars**, median 786/page, max 925/page |
+| empty pages | **7** — 16, 36, 70, 88, 102, 162, 198 (art pages; flagged `empty-page:…`) |
+| punctuation | `、` 5677 · `。` 2769 · `「` 2588 · `」` 2683 (manga-ocr keeps them) |
+| chapters proposed | 1 (`no-headings` + the empty-page list), 151,254 chars |
+| low-conf pages | 0 — expected: `conf` is `null` for ja (manga-ocr scores nothing) |
+
+Two real defects this run found, both fixed:
+
+1. **`spawn ENAMETOOLONG`** — 216 `--input` arguments overflow the Windows command line. The job
+   service now writes `inputs.txt` next to the job and passes `--input-list`; the worker accepts
+   both (`--input` still works for one-off probes, and `--probe` was re-verified).
+2. **The 10-file upload cap blocked the actual use case** — a volume would have needed 22 uploads
+   and 22 model loads. `MAX_FILES` is now 500, with a **2 GB total-size cap** and a 413 that states
+   the total in MB.
+
+---
+
 ### Task 9 — Resume, sweep, docs
 
 **Files:** modify `backend/services/importJobService.js`; create `docs/ocr-import.md`; modify

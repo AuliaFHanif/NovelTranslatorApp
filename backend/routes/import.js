@@ -23,7 +23,11 @@ const { sequelize, Series, Chapter } = require("../models");
 const jobs = require("../services/importJobService");
 
 const MAX_FILE_BYTES = 200 * 1024 * 1024;
-const MAX_FILES = 10;
+// A manga volume is a few hundred pages uploaded in one go (the real sample is 216 WebP
+// files); the model load is amortised over the whole job, so batching by 10 would re-pay
+// it 22 times. Cap the count and the total size instead.
+const MAX_FILES = 500;
+const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 const ALLOWED_EXT = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp"]);
 
 /** Magic-byte sniffing: an extension is a claim, these are the file's own bytes. */
@@ -101,6 +105,16 @@ router.post(
 
       const files = req.files || [];
       if (!files.length) return await fail(400, "No files were uploaded");
+
+      const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0);
+      if (totalBytes > MAX_TOTAL_BYTES) {
+        return await fail(
+          413,
+          `These files total ${Math.round(totalBytes / (1024 * 1024))} MB; the limit is ${
+            MAX_TOTAL_BYTES / (1024 * 1024 * 1024)
+          } GB per import.`,
+        );
+      }
 
       // Verify the bytes really are what the extension claims.
       const checked = [];
