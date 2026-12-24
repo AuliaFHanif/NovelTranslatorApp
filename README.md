@@ -1,6 +1,6 @@
 # 📖 Novel Translator V5 (Master Documentation)
 
-A sophisticated, premium, AI-powered literary translation processor for Japanese/Chinese novels with an integrated, context-aware glossary system and a unified, 5-pass scene pipeline.
+A sophisticated, premium, AI-powered literary translation processor for Japanese/Chinese novels with an integrated, context-aware glossary system and a unified, four-pass scene pipeline (segment, extract terms, translate, polish).
 
 ---
 
@@ -8,7 +8,7 @@ A sophisticated, premium, AI-powered literary translation processor for Japanese
 1. [🚀 Quick Start](#-1-quick-start)
 2. [🏗️ Architecture & Technology Stack](#%EF%B8%8F-2-architecture--technology-stack)
 3. [🗺️ File Directory Structure](#%EF%B8%8F-3-file-directory-structure)
-4. [⛓️ The 5-Pass Pipeline Workflow](#%E2%9A%9E%EF%B8%8F-4-the-5-pass-pipeline-workflow)
+4. [⛓️ The Four-Pass Pipeline Workflow](#%E2%9A%9E%EF%B8%8F-4-the-four-pass-pipeline-workflow)
 5. [🗄️ Database Schema & Model Relationships](#%F5%97%A4%EF%B8%8F-5-database-schema--model-relationships)
 6. [🔌 API Reference](#-6-api-reference)
 7. [⚡ Inference & Local LLM Optimization (Hook Compression)](#%E2%9A%A1-7-inference--local-llm-optimization-hook-compression)
@@ -61,11 +61,11 @@ graph TD
     Client[React 19 Frontend SPA - Vite 8]
     API[Express.js REST API]
     DB[(PostgreSQL Database)]
-    Ollama[Local LLM Studio / Ollama Proxy]
+    LLM[Local model server - llama.cpp / LM Studio, OpenAI-compatible /v1]
     
     Client -- HTTP/JSON requests --> API
     API -- Sequelize Query --> DB
-    API -- Inference Payloads --> Ollama
+    API -- OpenAI-compatible /v1 --> LLM
 ```
 
 ---
@@ -79,44 +79,47 @@ Here is the clean, consolidated directory layout of the application:
 │   ├── config/               # Database credentials & configurations
 │   ├── controllers/          # Route handlers (series, chapters, scenes, glossaries)
 │   ├── models/               # Sequelize database models (Series, Chapter, Scene, etc.)
-│   ├── routes/               # API endpoints (/api/series, /api/chapters, etc.)
-│   ├── services/             # Core business logic (scene segmentation, term extraction)
+│   ├── routes/               # API endpoints (/api/series, /api/chapters, /api/import, …)
+│   ├── services/             # Core business logic (segmentation, translation, polish, import jobs)
+│   ├── migrations/           # Sequelize migrations (run with `npx sequelize-cli db:migrate`)
+│   ├── scripts/              # Standalone checks, e.g. test_chapter_split.js
+│   ├── ocr/                  # The OCR worker + its own venv (gitignored), setup.cmd / setup-ja.cmd
+│   ├── uploads/              # OCR import job directories (gitignored, swept after 24 h)
 │   └── app.js                # API Entry Point (native Node v22 watch mode active)
 │
 ├── frontend/                 # React + TypeScript UI
 │   ├── src/
-│   │   ├── components/       # Reusable components (Approval Dialogs, Modals)
+│   │   ├── components/       # Reusable components (Approval Dialogs, Modals, ImportFilesDialog)
 │   │   ├── pages/            # Core views (Translation workspace, Series manager)
-│   │   ├── lib/              # API hooks & Axios clients
+│   │   ├── lib/              # API client (fetch-based) and helpers
+│   │   ├── types/            # Shared TypeScript types (scene, …)
 │   │   └── main.tsx          # Frontend entry point
 │   ├── vite.config.ts        # Vite configuration with API proxy on /api
 │   └── package.json          # Frontend packages
 │
+├── docs/                     # ocr-import.md, prose-guidelines.md, plans/
 ├── package.json              # Root workspace proxy configuration
 └── README.md                 # This master consolidated guide
 ```
 
 ---
 
-## ⛓️ 4. The 5-Pass Pipeline Workflow
+## ⛓️ 4. The Four-Pass Pipeline Workflow
 
-V5 replaces the obsolete Act/SubAct binary splitting with a clean, narrative-aware, and highly deterministic **5-Pass Scene Pipeline** that operates at the granular **Scene** level.
+V5 replaces the obsolete Act/SubAct binary splitting with a clean, narrative-aware, and highly deterministic **Four-Pass Scene Pipeline** that operates at the granular **Scene** level. There is no analyze pass: it was deleted after being A/B tested at temperature 0 across four scenes, where it moved no measurable quality metric.
 
 ```mermaid
 flowchart LR
-    P1[Pass 1: Segment] --> P2[Pass 2: Analyze] --> P3[Pass 3: Extract Terms] --> P4[Pass 4: Translate] --> P5[Pass 5: Polish]
+    P1[Pass 1: Segment] --> P2[Pass 2: Extract Terms] --> P3[Pass 3: Translate] --> P4[Pass 4: Polish]
 ```
 
 ### Pass 1: Scene Segmentation
 * **Goal**: Split a raw chapter text into logical, narrative-bound scenes.
-* **How it works**: The raw text paragraphs are sent to the AI model with a simple instruction: *"Analyze the following paragraphs and divide this story into individual scenes."*
+* **How it works**: The raw text paragraphs are sent to the model (thinking disabled for this step) with a simple instruction: *"Analyze the following paragraphs and divide this story into individual scenes."* Each returned scene carries a `sceneType` (`dialogue`, `action`, `transition`, `exposition`, `climax`).
 * **Fail-Safe Integrity**: Obsolete thresholds, dynamic budgets, and pre-processing safety margins are completely removed. If the LLM returns an invalid index format or fails to respond, the error is **propagated directly to the user interface** (no silent fallbacks).
+* **Destructive, so it is guarded**: re-segmenting hard-deletes the chapter's scenes with their translations and polish edits. `POST /api/scenes/chapters/:chapterId/segment` answers **409** with the existing scene count unless the body carries `{"force": true}`, and the UI sends that only after its confirm dialog.
 
-### Pass 2: Scene Analysis
-* **Goal**: Establish story metadata and linguistic profiles for each scene.
-* **How it works**: Each scene is analyzed to extract scene tone, setting, key event profiles, and active character registers, which are stored in the database.
-
-### Pass 3: Term & Glossary Extraction
+### Pass 2: Term & Glossary Extraction
 * **Goal**: Extract translation terms, detect duplicate or conflict items, and save them in the shared Glossary.
 * **Deduplication UI**: The application provides an elegant 3-section layout in the UI:
   1. **New Terms**: Fully editable with custom translations, ready to approve.
@@ -127,13 +130,13 @@ flowchart LR
   * **Merge**: Update the existing entry with the new translation, updating the confidence profile.
   * **Create Variant**: Link the new form as an alternate translation in the term's metadata.
 
-### Pass 4: Translation Pass
+### Pass 3: Translation Pass
 * **Goal**: Leverage extracted terms to generate a highly fluent contextual English translation.
 * **How it works**: The scene is translated using the target LLM configuration. Glossary entries with matching scopes are dynamically injected to guide the model on names, objects, and concepts.
 
-### Pass 5: Polishing Pass
+### Pass 4: Polishing Pass
 * **Goal**: Perform context refinement, grammar corrections, and style enhancement.
-* **How it works**: Compiles refinement suggestions into a `polishEdits` JSON array which allows developers/users to toggle and preview individual suggestions side-by-side before committing them to the `finalText`.
+* **How it works**: The polish prompt receives the source text, the translation, the locked glossary terms and the house style, and returns an edit list which is stored in `polishEdits` alongside the rewritten `finalText`. Guards reject destructive output: a polish that deletes more than a set share of the text, or that returns the source language (a re-translation rather than an edit), does not get persisted.
 
 ---
 
@@ -182,17 +185,21 @@ The V5 schema focuses on zero-overhead queries, explicit CASCADE rules, and rich
 #### 1. `Series`
 Stores project container metadata (e.g., Japanese vs. Chinese series details).
 * `id` (INT, PK, Auto-increment)
-* `name` (VARCHAR, Not Null)
-* `language` (ENUM: `'ja'`, `'zh'`)
-* `language_notes` (JSONB for pronunciation guidelines and project notes)
+* `title` (VARCHAR, Not Null)
+* `language` (ENUM: `'ja'`, `'zh'`) — also selects the OCR recognizer
+* `genre` (VARCHAR, nullable; stored and displayed, read by no prompt)
+* `description` (TEXT, nullable)
+* `createdAt` / `updatedAt`
 
 #### 2. `Chapter`
-Contains original chapter text and overall status.
+The original chapter text. A chapter's progress lives on its scenes, not here.
 * `id` (INT, PK)
 * `seriesId` (INT, FK)
-* `number` (INT, Validate >= 1)
+* `number` (INT, unique per series, Validate >= 1)
 * `title` (VARCHAR)
-* `rawText` (TEXT, Not Null)
+* `rawText` (TEXT, Not Null) — pasted, or produced by the OCR import
+* `strategyProfile` (JSONB, present but read and written by nothing)
+* `createdAt` / `updatedAt`
 
 #### 3. `Scene`
 The core atomic operational unit replacing legacy Acts and SubActs.
@@ -204,26 +211,30 @@ The core atomic operational unit replacing legacy Acts and SubActs.
 * `translatedText` (TEXT)
 * `finalText` (TEXT)
 * `tokenCount` / `charCount` / `wordCount` (INT)
-* `status` (ENUM: `'pending'`, `'segmented'`, `'analyzed'`, `'translated'`, `'polished'`, `'complete'`)
-* `analysis` (JSONB storing tone, characters, settings, keyEvents)
+* `status` (ENUM: `'pending'`, `'segmented'`, `'translated'`, `'polished'`, `'complete'`)
 * `polishEdits` (JSONB default `[]` storing specific edit proposals)
 * `contextSummary` (TEXT)
 * `glossaryTermIds` (ARRAY of INTs)
 
 #### 4. `SceneDependency`
 Tracks the chronological or narrative splitting lineage of scene boundaries.
+* `id` (INT, PK)
 * `sceneId` (INT, FK)
 * `dependsOnSceneId` (INT, FK)
+* `dependencyType` (VARCHAR)
 
 #### 5. `GlossaryTerm`
-Shared terminology dictionary scoped globally or per chapter/scene.
+Shared terminology dictionary, scoped to a series.
 * `id` (INT, PK)
 * `seriesId` (INT, FK)
-* `term_source` (VARCHAR, original term, e.g. in Japanese)
-* `term_en` (VARCHAR, English translation)
-* `type` (ENUM: `'character'`, `'location'`, `'item'`, `'concept'`)
-* `scope` (ENUM: `'series'`, `'chapter'`, `'scene'`)
-* `metadata` (JSONB storing confidence, etymology, variants list)
+* `canonicalForm` (VARCHAR, the normalized source form)
+* `termJa` / `termZh` (VARCHAR, the source-language spelling per language)
+* `termEn` (VARCHAR, English translation)
+* `type` (VARCHAR: `character`, `location`, `item`, `concept`, `term`, …)
+* `definition` (TEXT, nullable)
+* `status` (ENUM: `'pending'`, `'approved'`, `'rejected'`) — rejecting is a soft reject, the row is never deleted
+* `confidence` (FLOAT), `approvedAt` / `approvedBy`
+* `metadata` (JSONB: confidence, etymology, variants list)
 
 #### 6. `TermAppearance`
 A junction table mapping GlossaryTerms to active usage instances inside specific Scenes.
@@ -267,23 +278,21 @@ classDiagram
 * `GET /api/chapters/:id` - Retrieve full chapter detail with associated scenes.
 * `PATCH /api/chapters/:id` - Update chapter metadata.
 * `DELETE /api/chapters/:id` - Hard delete a chapter (cascades scenes).
-* `DELETE /api/translation/chapters/:chapterId/export` - Clear the chapter's assembled result (`finalText`); scenes are kept.
 * `GET /api/translation/translate/:seriesId/chapter/:chapterId` - Translation workspace bootstrap: chapter + scenes + progress.
 
 ### 📖 Glossary Endpoints
 * `PUT /api/glossary-terms/:id` - Update a term (`termEn`, `type`, `status` `pending|approved|rejected`, `definition`). Rejecting is a soft-reject — the term row is never deleted.
 
-### ⛓️ 5-Pass Scenes Pipeline Endpoints
-* `POST /api/scenes/chapters/:chapterId/segment` - **Pass 1**: AI segment raw text into scenes (returns `scene_starts` + `scene_types`). Replaces the chapter's scenes atomically.
-* `POST /api/scenes/:id/analyze` - **Pass 2**: Extract scene metadata, tone, and character presence.
-* `POST /api/scenes/:id/extract-terms` - **Pass 3**: Extract glossary candidates from a scene.
-* `POST /api/scenes/bulk-approve-terms` - **Pass 3**: Create/update glossary terms from candidates (`seriesId`, `language`, `terms[]`); returns conflicts needing resolution.
-* `POST /api/scenes/:id/translate` - **Pass 4**: Perform LLM glossary-guided translation (with quality-gate retries).
-* `POST /api/scenes/:id/translate/stream` - **Pass 4**: SSE streaming translation; aborts the upstream LLM call if the client disconnects.
-* `POST /api/scenes/:id/polish` - **Pass 5**: Generate translation polish recommendations.
+### ⛓️ Four-Pass Scenes Pipeline Endpoints
+* `POST /api/scenes/chapters/:chapterId/segment` - **Pass 1**: segment raw text into scenes (returns `{success, scenesCreated, data: Scene[]}`). Replaces the chapter's scenes atomically; answers **409** with the existing scene count unless the body carries `{"force": true}`.
+* `POST /api/scenes/:id/extract-terms` - **Pass 2**: extract glossary candidates from a scene.
+* `POST /api/scenes/bulk-approve-terms` - **Pass 2**: create/update glossary terms from candidates (`seriesId`, `language`, `terms[]`); returns conflicts needing resolution.
+* `POST /api/scenes/:id/translate` - **Pass 3**: glossary-guided translation, with the quality gate (`empty_output`, `too_short`, `malformed_output`, `low_glossary_coverage`, `prompt_echo`) and the paragraph-structure restore.
+* `POST /api/scenes/:id/translate/stream` - **Pass 3**: SSE streaming translation; aborts the upstream LLM call if the client disconnects.
+* `POST /api/scenes/:id/polish` - **Pass 4**: rewrite `finalText` from `translatedText` and return the `polishEdits` list.
 * `GET /api/scenes/chapters/:chapterId` - List a chapter's scenes in sequence order.
 * `GET /api/scenes/:id` - Fetch a single scene.
-* `PATCH /api/scenes/:id` - Update `rawText` (auto-splits oversized scenes) or attributes (`translatedText`, `finalText`, `polishEdits`, `status`); mixed payloads are rejected.
+* `PATCH /api/scenes/:id` - Update `rawText` (auto-splits oversized scenes) or attributes (`translatedText`, `finalText`, `polishEdits`, `status` — one of `pending`, `segmented`, `translated`, `polished`, `complete`); mixed payloads are rejected.
 * `DELETE /api/scenes/:id` - Delete a scene and renumber the chapter's remaining scenes.
 * `DELETE /api/scenes/chapters/:chapterId` - Delete all scenes for a chapter.
 
@@ -291,8 +300,11 @@ classDiagram
 * `GET|POST|PATCH|DELETE /api/settings/genres[/:id]` - Manage genres.
 * `GET|POST|PATCH|DELETE /api/settings/ai-models[/:id]` - Manage configured AI models (used by model resolution).
 
+### 🔍 OCR Import
+* `GET /api/import/engine` · `POST /api/import/upload` · `GET /api/import/:jobId/status` · `GET /api/import/:jobId/stream` (SSE) · `GET /api/import/:jobId/preview` · `POST /api/import/:jobId/commit` · `DELETE /api/import/:jobId` — see section 4.5.
+
 ### 🔌 LLM Proxy
-* `POST /api/llm` - Forward OpenAI-compatible chat completion requests to the configured local LLM (`OLLAMA_URL` / `LM_STUDIO_URL`).
+* `POST /api/llm` - Forward OpenAI-compatible chat completion requests to the configured local model server. The base URL comes from `OLLAMA_URL` (or `LM_STUDIO_URL`) in `backend/.env`; the variable name is historical — the endpoint is any OpenAI-compatible `/v1`, in practice a local llama.cpp server on `127.0.0.1:8080`.
 
 ---
 
@@ -302,16 +314,17 @@ classDiagram
 Running large local models (such as **Qwen-35B**) on consumer grade GPUs (e.g. 8GB VRAM RTX 4060) forces weights to spill into system memory (RAM), leading to high prompt prefill times during scene operations.
 
 ### The Hook Compression Solution
-To combat prompt prefill latencies during analysis and segmentation, V5 introduces **Hook Compression**:
+To combat prompt prefill latencies during segmentation, V5 introduces **Hook Compression**:
 * Extracted paragraphs are cleanly trimmed at sentence boundaries (~first 300 characters).
 * Only these highly compressed "transitional hooks" are sent in prompt payloads for oversized chapters; smaller chapters (<25k chars) send the full text.
 * **Results**: Prompts are shrunk dramatically, slashing local LLM prefill times from minutes to a few seconds, while maintaining narrative continuity.
 
-### Config Example (Ollama / Local LLM Config):
-To configure local Ollama/LM Studio inference, set your `.env` variables under `backend/.env`:
+### Config Example (local model server):
+To configure the local OpenAI-compatible endpoint, set your `.env` variables under `backend/.env`:
 ```env
-# LLM endpoint (OpenAI-compatible). LM Studio default: http://localhost:1234, Ollama: http://localhost:11434
-LM_STUDIO_URL=http://localhost:1234
+# LLM endpoint (OpenAI-compatible /v1). This machine serves llama.cpp on 8080;
+# LM Studio's own default is http://localhost:1234
+OLLAMA_URL=http://127.0.0.1:8080
 # Optional bind/network controls
 # HOST=127.0.0.1            # bind address (loopback by default)
 # CORS_ORIGIN=http://localhost:5173
@@ -322,22 +335,28 @@ The model itself is selected in **Settings → AI Models** (or auto-resolved fro
 
 ## 🛠️ 8. Verification & Testing
 
-### E2E Integration Testing
-To execute all backend schema & logic tests:
+### What can actually be run
+There is no test framework in this repo, and `backend/package.json` has only `start` and `dev` — do not expect `npm run test` to do anything. What exists:
+
 ```bash
-cd backend
-npm run test
+# OCR chapter-split proposal — 14 checks, exits non-zero on failure
+node backend/scripts/test_chapter_split.js
+
+# frontend: the stricter of the two checks (tsc alone misses unused imports)
+cd frontend && npx tsc --noEmit -p tsconfig.json && npm run build
 ```
 
-### Manual E2E Validation Scenario
+Anything else is verified against a running stack with a script: the OCR import harnesses and the
+walkthroughs live in `docs/plans/2026-12-22-ocr-import.md` and `docs/ocr-import.md`.
+
+### Manual walkthrough
 To verify that everything is configured correctly:
 1. Create a series with Japanese source language (`'ja'`).
-2. Paste a raw story text.
-3. Click **Pass 1: Segment** -> Verify database splits into `Scene` entities.
-4. Click **Pass 2: Analyze** -> Verify tone and active characters are populated in the JSONB column.
-5. Review generated glossary candidates -> Resolve any duplicate conflicts.
-6. Trigger **Pass 4: Translate** -> Check output against original text.
-7. Trigger **Pass 5: Polish** -> Review and apply formatting improvements.
+2. Paste a raw story text — or import scanned pages (section 4.5).
+3. Click **Segment** -> the chapter is split into `Scene` rows, each with a `sceneType`.
+4. Click **Extract Terms** -> review the glossary candidates and resolve any conflicts.
+5. Click **Translate** -> the scene gets `translatedText`; the quality gate must pass, or the response says why it did not.
+6. Click **Polish** -> the scene gets `finalText` plus a `polishEdits` list.
 
 ---
 
@@ -350,7 +369,7 @@ PORT=5050 npm run dev
 ```
 
 ### Q: Why is my local LLM taking forever to ingest?
-A: Ensure your model supports Hook Compression. If ingestion remains slow, check that you are running Ollama with GPU acceleration enabled.
+A: The prompt path is the same for every model, so first check that the model server is actually on the GPU (`nvidia-smi`) — a CPU-only llama.cpp server is roughly an order of magnitude slower. A sidecar server answering on the same port is the other common cause: confirm `GET /api/health` reports `services.lmStudio.status: connected`.
 
 ### Q: How do I verify my database table states?
 A: Connect to your Postgres server and run:
