@@ -625,6 +625,20 @@ directory is swept on boot.
 
 ---
 
+**DONE — 2026-12-24.** `docs/ocr-import.md` (setup, limits, on-disk layout, page flags, measured
+numbers, honest limits) and a README section **4.5 OCR Import** with the install commands, the
+limits table, the measured volume numbers and the API list.
+
+Sweep and resume verified on real restarts, both directions:
+- a backend restart while a job was mid-flight logged `[import] swept 0, resumed 1`, re-spawned it
+  with `--skip-existing`, and it finished the remaining pages **on CUDA** and wrote `state: done`;
+- the next boot logged `[import] swept 1, resumed 0` and removed that finished job directory.
+
+The 10-file limit in the original verification table no longer applies: it is 500 files / 2 GB per
+import, because a volume is a few hundred pages (see Task 10).
+
+---
+
 ### Task 10 — End-to-end proof on a real scan
 
 **Objective:** the deliverable is a chapter that came out of a scan and translated.

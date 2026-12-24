@@ -137,6 +137,42 @@ flowchart LR
 
 ---
 
+## 🔍 4.5 OCR Import (PDF / images → chapters)
+
+A PDF, PNG, JPG or WebP can be read into text on this machine and turned into chapters.
+A series page has the entry point: **IMPORT FILES** beside `+ ADD CHAPTER`.
+
+**One-time engine install** (own venv at `backend/ocr/.venv`, ~1.4 GB; the app does not install it):
+
+```cmd
+MSYS_NO_PATHCONV=1 cmd.exe /c "backend\ocr\setup.cmd"      :: Chinese — RapidOCR / PP-OCRv6
+MSYS_NO_PATHCONV=1 cmd.exe /c "backend\ocr\setup-ja.cmd"   :: Japanese — adds torch + manga-ocr
+```
+
+`GET /api/import/engine` reports `{ ready: true }` once installed; the dialog disables START and
+shows the hint while it is false.
+
+**Accepted input and limits:** `.pdf .png .jpg .jpeg .webp` · 500 files per import · 200 MB per
+file · 2 GB per import · one job at a time (a second upload gets **409**).
+
+**Measured:** a 216-page WebP volume in one job took **908 s (4.2 s/page)** and produced 151,261
+characters with 7 art pages flagged empty; a 300 DPI Chinese fixture scored 0.988 confidence at
+~0.8 s/page with DirectML.
+
+**Expectations to keep in mind:** manga pages carry no chapter headings, so the proposal is one
+chapter flagged `no-headings` and you split it in the preview (**SPLIT AT PAGE**). Japanese
+never reports a confidence — manga-ocr has no score — so `low-conf` only ever fires for Chinese.
+Long generations must not run under `node --watch`: an OCR job spawns a worker for 10–15 minutes.
+
+Full detail — flags, on-disk layout, why `pymupdf<2`, why CUDA beats DirectML for manga-ocr, and
+the honest limits — is in [docs/ocr-import.md](docs/ocr-import.md).
+
+**API:** `GET /api/import/engine` · `POST /api/import/upload` · `GET /api/import/:jobId/status` ·
+`GET /api/import/:jobId/stream` (SSE) · `GET /api/import/:jobId/preview` ·
+`POST /api/import/:jobId/commit` · `DELETE /api/import/:jobId`.
+
+---
+
 ## 🗄️ 5. Database Schema & Model Relationships
 
 The V5 schema focuses on zero-overhead queries, explicit CASCADE rules, and rich index support.
