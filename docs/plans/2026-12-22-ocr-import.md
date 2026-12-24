@@ -653,6 +653,31 @@ import, because a volume is a few hundred pages (see Task 10).
 
 **Verify:** the numbers above exist in this file; `git log` shows one commit per task.
 
+**DONE — 2026-12-24 (second half). A chapter that came out of a scan, segmented, term-extracted
+and translated.** `_import_translate_proof.cjs`, scratch series 16, two real WebP pages, the local
+Hy-MT3-30B-A3B-abliterated server on :8080 (Docker Desktop's engine was down and had to be started
+first — `docker start llama-hymt3-ik`, ready in 20 s, `slots_idle: 1`).
+
+| step | result |
+|---|---|
+| OCR import | 2 pages, **31.8 s** wall (6.6 s/page — the first page carries the ~10 s model load) |
+| commit | chapter 16, **1692 chars**, `rawText` **byte-identical to the preview text: `true`** |
+| segment | **1 scene**, 1692 chars |
+| extract terms | **13 candidates**, 160 s |
+| translate | **100 s** → 4,431 chars, `status: translated`, quality gate **passed** (a refusal would have come back as `{passed:false, reason}` — `empty_output` / `too_short` / `malformed_output` / `low_glossary_coverage` / `prompt_echo`) |
+
+**The honest caveat: this proves the plumbing, not the prose.** The recognised text of these two
+manga pages is largely nonsense Japanese (`セリナが「以下最変獲得」以前は「ＡＤＡＯＯＯラ」と` …), so the
+translation inherits it — it opens "Before Selina said "Obtain the Following Maximum Change,"…".
+Nothing in the pipeline misbehaves; the *source* is bad because these are stylised, text-dense
+manga pages, not clean prose. The fair quality measurement remains the Task 0 fixtures
+(CER 3.51 % zh, 1.48 % ja after dropping furigana), and a prose page — not a manga page — is what
+should be used before judging output quality.
+
+Two things confirmed here that the earlier runs could not: `Chapters.rawText` really is the preview
+text verbatim (the promise the commit step makes), and the whole chain runs off a scan with no
+manual step between import and translation.
+
 ---
 
 ## 5. Files likely to change
